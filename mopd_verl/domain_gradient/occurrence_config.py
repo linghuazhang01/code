@@ -258,6 +258,15 @@ def validate_occurrence_config(config: Any, actor: Any = None) -> None:
             "control_token_online_selection_unit must be token_id or occurrence"
         )
     versioned_next_step = uses_versioned_next_step_selection(config)
+    entropy_modes = {config.control_token_online_selection_mode}
+    entropy_modes.update(dict(config.control_token_online_selection_mode_by_domain).values())
+    if "top_entropy" in entropy_modes and (
+        getattr(config, "control_token_online_selection_timing", "next_step") != "current_step"
+        or unit != "occurrence"
+    ):
+        raise ValueError(
+            "top_entropy selection requires timing current_step and unit occurrence"
+        )
     if not uses_current_step_selection(config) and not versioned_next_step:
         return
     if versioned_next_step and any(
@@ -307,12 +316,14 @@ def validate_occurrence_config(config: Any, actor: Any = None) -> None:
     ):
         if getattr(config, key, False):
             raise ValueError(f"occurrence does not support {key}")
-    supported = {"top_loss", "top_loss_teacher_confidence", "top_teacher_confidence"}
+    supported = {
+        "top_loss", "top_loss_teacher_confidence", "top_teacher_confidence", "top_entropy",
+    }
     if config.control_token_online_selection_mode not in supported:
-        raise ValueError("current-step selection requires TopLoss, TC, or Loss+TC")
+        raise ValueError("current-step selection requires TopLoss, TopEntropy, TC, or Loss+TC")
     selection_modes = dict(config.control_token_online_selection_mode_by_domain)
     if any(mode not in supported for mode in selection_modes.values()):
-        raise ValueError("current-step requires per-domain TopLoss, TC, or Loss+TC")
+        raise ValueError("current-step requires per-domain TopLoss, TopEntropy, TC, or Loss+TC")
     for suffix, expected_mode in (("weight", "fixed"),):
         modes = dict(getattr(config, f"control_token_online_{suffix}_mode_by_domain"))
         if any(mode != expected_mode for mode in modes.values()):
@@ -328,6 +339,7 @@ def validate_occurrence_config(config: Any, actor: Any = None) -> None:
         raise ValueError("current-step requires enabled Fixed4 (or versioned Fixed8) weighting")
     if taxonomy_version != "legacy" and weight != config.structure_token_loss_weight:
         raise ValueError("Token V4/V5 Control and Structure raw weights must match.")
+    from mopd_verl.domain_gradient.brake_solve_pool import BRAKE_SOLVE_POOL_IDS
     from mopd_verl.domain_gradient.frozen_taxonomy import (
         CONTROL_TOKEN_IDS,
         STRUCTURE_TOKEN_IDS,
@@ -349,9 +361,11 @@ def validate_occurrence_config(config: Any, actor: Any = None) -> None:
         configured <= CONTROL_TOKEN_IDS | STRUCTURE_TOKEN_IDS
         or configured <= TOKEN_V9_CONTROL_IDS
         or configured <= TOKEN_V10_CANDIDATE_IDS
+        or configured <= BRAKE_SOLVE_POOL_IDS
     ):
         raise ValueError(
-            "occurrence requires configured C+S or Token V9 or Token V10 candidate IDs"
+            "occurrence requires configured C+S or Token V9 or Token V10 candidate IDs "
+            "(or, for the brake+solve budget selector, brake+solve pool IDs)"
         )
     if actor is None:
         return

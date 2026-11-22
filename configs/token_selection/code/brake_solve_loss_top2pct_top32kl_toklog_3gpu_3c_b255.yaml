@@ -1,0 +1,60 @@
+# Qwen3-1.7B code-only equal-weight Top-32 RKL OPD with brake+solve budget weighting (2026-11-22).
+# Candidate pool = full 推理阻力 (brake) ∪ full 解题结构 (solve) of code: 163 token IDs
+# (configs/token_selection/list12_classes.json). Each step, every response position whose sampled token is in the pool
+# is a candidate; candidates are ranked by the position's own detached pre-update Top-32 RKL
+# and the top 2% of the domain's valid response tokens of that step is selected (ceil(p x valid tokens) over all
+# actor ranks, exact position count, no occurrence gate). Selected positions get weight 4, the rest 1, then
+# weights are divided by their mean over each training micro-batch's valid positions (mean one, SAPD Fixed4 path).
+# Everything else is the matched equal-weight reference uniform_top32kl_toklog_3gpu_3c_b255.yaml.
+# Written by scripts/build_brake_solve_budget_configs.py; do not edit by hand.
+extends: uniform_top32kl_toklog_3gpu_3c_b255.yaml
+runtime:
+  wandb_run_id: q1p7b-code-top32kl-bs-loss-top2pct-f4-3g3c-b255-s42
+  wandb_resume: never
+audit:
+  control_token_loss_weighting_enabled: true
+  control_token_loss_weight: 4.0
+  control_token_other_weight: 1.0
+  control_token_normalize_per_domain: true
+  control_token_phase_gate_enabled: false
+  control_token_span_weighting_enabled: false
+  control_token_speed_weighting_enabled: false
+  control_token_ids: []
+  control_token_candidate_ids: []
+  domain_control_token_ids: {}
+  domain_control_token_candidate_groups: {}
+  domain_control_token_candidate_ids:
+    code: [2, 30, 333, 421, 537, 641, 714, 758, 902, 979, 990, 1035, 1077, 1128, 1184, 1205, 1231, 1246, 1249, 1366, 1401,
+      1410, 1416, 1490, 1513, 1549, 1592, 1654, 1667, 1714, 1744, 1752, 1779, 1891, 1896, 1921, 1939, 1988, 2014,
+      2058, 2152, 2308, 2411, 2461, 2505, 2578, 2585, 2661, 2679, 2691, 2704, 2753, 2806, 2908, 2987, 3055, 3060,
+      3119, 3171, 3197, 3270, 3425, 3602, 3650, 3735, 3796, 3880, 3973, 3983, 4120, 4157, 4230, 4248, 4354, 4396,
+      4457, 4460, 4504, 4518, 4522, 4636, 4968, 5048, 5097, 5145, 5185, 5309, 5443, 5486, 5512, 5549, 5571, 5795,
+      5937, 5978, 6025, 6771, 6979, 7036, 7379, 7854, 7952, 8088, 8116, 8253, 8282, 8318, 8603, 9008, 9258, 9454,
+      9658, 9680, 9735, 9834, 10061, 10349, 10354, 10783, 11047, 11209, 11538, 11778, 11997, 12090, 12341, 12440,
+      12564, 12831, 13295, 13383, 13824, 14190, 14312, 14374, 14561, 14822, 15967, 16585, 18214, 18804, 19813, 19928,
+      20017, 21930, 22043, 22079, 22201, 22603, 27706, 27745, 30787, 39861, 39970, 40325, 45451, 46024, 52592, 53084,
+      54340, 70971, 78064, 89006]
+  control_token_online_selection_enabled: true
+  control_token_online_selection_timing: current_step
+  control_token_online_selection_unit: occurrence
+  control_token_online_candidate_scope: configured
+  control_token_online_audit_interval_steps: 1
+  control_token_online_window_steps: 1
+  control_token_online_min_mean_occurrences_per_step: 0.0
+  control_token_online_strict_occurrence_gate: false
+  control_token_online_top_k_per_group: null
+  control_token_online_budget_mode: top_p
+  control_token_online_top_p: 0.02
+  control_token_online_top_p_by_domain:
+    code: 0.02
+  control_token_online_selection_mode: top_loss
+  control_token_online_weight_mode: fixed
+  control_token_loss_ratio_alpha: 1.0
+  output_dir: audit/q1p7b-code-top32kl-bs-loss-top2pct-f4-3g3c-b255-s42
+paper_eval:
+  output_dir: eval_outputs/paper_suite/q1p7b-code-top32kl-bs-loss-top2pct-f4-3g3c-b255-s42
+huggingface_checkpoint:
+  path_prefix: checkpoints/code/q1p7b-code-top32kl-bs-loss-top2pct-f4-3g3c-b255-s42
+trainer:
+  experiment_name: q1p7b-code-top32kl-bs-loss-top2pct-f4-3g3c-b255-s42
+  default_local_dir: checkpoints/MOPD/q1p7b-code-top32kl-bs-loss-top2pct-f4-3g3c-b255-s42

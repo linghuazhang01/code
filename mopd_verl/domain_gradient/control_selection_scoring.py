@@ -17,6 +17,9 @@ TOP_LOSS_SELECTION_MODE = "top_loss"
 TOP_TEACHER_CONFIDENCE_SELECTION_MODE = "top_teacher_confidence"
 TOP_LOGP_DIFF_SELECTION_MODE = "top_logp_diff"
 TOP_SPEED_SELECTION_MODE = "top_speed"
+# Current-step occurrence selection only: rank candidate positions by the student's
+# full-vocabulary entropy at the position (no loss involved).
+TOP_ENTROPY_SELECTION_MODE = "top_entropy"
 RANDOM_SELECTION_MODE = "random"
 TOP_Q_LOSS_ENTROPY_SELECTION_MODE = "top_q_loss_entropy"
 TOP_LOSS_TEACHER_CONFIDENCE_SELECTION_MODE = "top_loss_teacher_confidence"
@@ -36,6 +39,7 @@ ONLINE_CONTROL_SELECTION_MODES = frozenset(
         TOP_TEACHER_CONFIDENCE_SELECTION_MODE,
         TOP_LOGP_DIFF_SELECTION_MODE,
         TOP_SPEED_SELECTION_MODE,
+        TOP_ENTROPY_SELECTION_MODE,
         RANDOM_SELECTION_MODE,
         TOP_Q_LOSS_ENTROPY_SELECTION_MODE,
         TOP_LOSS_TEACHER_CONFIDENCE_SELECTION_MODE,

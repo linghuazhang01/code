@@ -26,6 +26,7 @@ class SelectionUnit:
     count: int
     loss: float
     teacher_logp: float | None
+    entropy: float | None = None
 
 
 @dataclass(frozen=True)
@@ -102,6 +103,7 @@ def _units(
                     1,
                     abs(p.score),
                     p.teacher_logp,
+                    p.entropy,
                 )
                 for rank, p in group
             )
@@ -115,6 +117,13 @@ def _scores(
     signal = mode.partition("_")[2]
     if signal == "loss":
         return [item.loss for item in units], {}
+    if signal == "entropy":
+        if any(
+            item.entropy is None or not math.isfinite(item.entropy) or item.entropy < -1e-6
+            for item in units
+        ):
+            raise ValueError("Entropy selection requires finite student entropy >= 0")
+        return [float(item.entropy) for item in units], {}
     if any(
         item.teacher_logp is None
         or not math.isfinite(item.teacher_logp)

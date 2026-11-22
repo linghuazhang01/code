@@ -31,6 +31,7 @@ class Position:
     score: float
     teacher_logp: float | None = None
     occurrence_count: int = 1
+    entropy: float | None = None
 
 
 def select_positions(
@@ -253,6 +254,20 @@ def prepare_occurrence_masks(
                 except (KeyError, ValueError, RuntimeError) as exc:
                     error = f"teacher chosen-token logp unavailable: {exc}"
                     continue
+            entropy_rows = torch.tensor(
+                [selection_modes.get(domain) == "top_entropy" for domain in labels],
+                dtype=torch.bool,
+            )
+            student_entropy = None
+            if entropy_rows.any():
+                student_entropy = inputs.get("student_entropy")
+                if student_entropy is None or tuple(student_entropy.shape) != tuple(mask.shape):
+                    error = "top_entropy selection requires cached student_entropy aligned with the response mask"
+                    continue
+                student_entropy = student_entropy.detach().float().cpu()
+                if not torch.isfinite(student_entropy[mask & entropy_rows.unsqueeze(1)]).all():
+                    error = "nonfinite student entropy on a valid top_entropy position"
+                    continue
             templates.append((batch, mask, labels))
             try:
                 control_mask = validated_control_position_mask(batch, config, mask)
@@ -281,6 +296,10 @@ def prepare_occurrence_masks(
                             float(teacher_logp[row, column])
                             if teacher_logp is not None
                             and bool(tc_rows[row])
+                            else None,
+                            1,
+                            float(student_entropy[row, column])
+                            if student_entropy is not None and bool(entropy_rows[row])
                             else None,
                         )
                     )
