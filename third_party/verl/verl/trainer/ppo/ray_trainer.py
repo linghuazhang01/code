@@ -1874,6 +1874,19 @@ class RayPPOTrainer:
                             self.tokenizer,
                             audit_config,
                         )
+                    from mopd_verl.domain_gradient.answer_state import (
+                        answer_state_enabled,
+                        attach_answer_state_directions,
+                    )
+
+                    if answer_state_enabled(audit_config):
+                        # Answer-state gating: verify every candidate answer and give each pool position the
+                        # direction its verified state wants; the actor keeps ×W only where the teacher's push
+                        # agrees. Attached before DP balancing so it follows the row reordering.
+                        with marked_timer("answer_state", timing_raw, color="cyan"):
+                            metrics.update(
+                                attach_answer_state_directions(batch, self.tokenizer, audit_config)
+                            )
                     if self.region_dpo_controller.enabled:
                         with marked_timer(
                             "region_dpo_rerollout",

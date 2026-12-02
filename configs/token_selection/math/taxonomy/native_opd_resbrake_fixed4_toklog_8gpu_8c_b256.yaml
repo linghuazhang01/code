@@ -1,0 +1,33 @@
+# Qwen3-1.7B math-only native OPD (chosen-token policy gradient) with 结果结构 ∪ 推理阻力 up-weighted ×4, mean one per domain
+# (R1, native). 8 colocated GPUs, global batch 256, seed 42, 60 steps, per-token logging. Rebuilt 2026-12-02 from the W&B config of
+# q1p7b-math-opdnative-resbrake-fixed4-toklog-8g8c-b256-s42 (project MOPD, trained 2026-11-18 on another cluster, step 60 on HF); keeps that run id as
+# the reference for the answer-state variants. Do not relaunch under this name. Pool sha256 5e938dbb8ae37707 (76 IDs).
+# Written by scripts/build_native_resbrake_answer_state_configs.py; do not edit by hand.
+extends: _native_opd_toklog_8gpu_8c_b256.yaml
+runtime:
+  wandb_run_id: q1p7b-math-opdnative-resbrake-fixed4-toklog-8g8c-b256-s42
+  wandb_resume: never
+audit:
+  control_token_loss_weighting_enabled: true
+  control_token_online_selection_enabled: false
+  control_token_normalize_per_domain: true
+  control_token_phase_gate_enabled: false
+  control_token_span_weighting_enabled: false
+  control_token_speed_weighting_enabled: false
+  control_token_ids: []
+  domain_control_token_ids:
+    math: [30, 537, 714, 820, 830, 902, 1035, 1128, 1231, 1246, 1273, 1410, 1513, 1549, 1590, 1744, 1779, 1866, 1921, 1939,
+      1988, 1990, 2058, 2152, 2160, 2308, 2578, 2623, 2697, 2704, 2753, 2806, 3171, 3498, 3520, 3555, 3783, 3838,
+      3872, 3973, 3983, 4157, 4226, 4354, 4363, 4396, 4518, 4969, 4977, 5485, 6713, 6788, 7196, 8088, 8365, 9454,
+      9834, 11209, 11997, 13023, 13824, 14190, 14312, 15516, 16585, 16688, 19091, 21806, 25521, 44364, 49759, 52592,
+      73877, 79075, 92014, 151645]
+  control_token_loss_weight: 4.0
+  control_token_other_weight: 1.0
+  output_dir: audit/q1p7b-math-opdnative-resbrake-fixed4-toklog-8g8c-b256-s42
+paper_eval:
+  output_dir: eval_outputs/paper_suite/q1p7b-math-opdnative-resbrake-fixed4-toklog-8g8c-b256-s42
+huggingface_checkpoint:
+  path_prefix: checkpoints/math/q1p7b-math-opdnative-resbrake-fixed4-toklog-8g8c-b256-s42
+trainer:
+  experiment_name: q1p7b-math-opdnative-resbrake-fixed4-toklog-8g8c-b256-s42
+  default_local_dir: checkpoints/MOPD/q1p7b-math-opdnative-resbrake-fixed4-toklog-8g8c-b256-s42

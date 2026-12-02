@@ -1,0 +1,26 @@
+# Qwen3-1.7B code-only native OPD R1 (结果结构 ∪ 推理阻力 ×4, mean one) plus answer-state gating 'signall': whole pool: as signpost, plus positions before the first answer by the outcome of that answer.
+# A = teacher - student log-prob of the sampled token; a pool position keeps ×4 only where the teacher's push agrees with the
+# direction its verified answer state wants (reflection = 推理阻力, stop = <|im_end|>, concluding = rest of 结果结构).
+# Candidates verified with the training scorer each step (math: every \boxed{}, code: closed ```python blocks that look complete).
+# Identical to native_opd_resbrake_fixed4_toklog_8gpu_8c_b256.yaml except the answer-state fields and the run names. 8 colocated GPUs, batch 256, seed 42, 60 steps.
+# Written by scripts/build_native_resbrake_answer_state_configs.py; do not edit by hand.
+extends: native_opd_resbrake_fixed4_toklog_8gpu_8c_b256.yaml
+runtime:
+  wandb_run_id: q1p7b-code-opdnative-resbrake-signall-8g8c-b256-s42
+  wandb_resume: never
+audit:
+  answer_state_scope: 'all'
+  domain_answer_state_brake_token_ids:
+    code: [30, 537, 714, 902, 1035, 1128, 1231, 1246, 1410, 1513, 1549, 1744, 1779, 1891, 1921, 1939, 1988, 2058, 2152,
+      2308, 2578, 2585, 2704, 2753, 2806, 3171, 3602, 3650, 3973, 3983, 4157, 4248, 4354, 4396, 4518, 7952, 8088,
+      8318, 9454, 9834, 11209, 11997, 12090, 12341, 12440, 13295, 13824, 14190, 14312, 16585, 19928, 30787, 39970,
+      52592]
+  answer_state_code_candidates: complete
+  output_dir: audit/q1p7b-code-opdnative-resbrake-signall-8g8c-b256-s42
+paper_eval:
+  output_dir: eval_outputs/paper_suite/q1p7b-code-opdnative-resbrake-signall-8g8c-b256-s42
+huggingface_checkpoint:
+  path_prefix: checkpoints/code/q1p7b-code-opdnative-resbrake-signall-8g8c-b256-s42
+trainer:
+  experiment_name: q1p7b-code-opdnative-resbrake-signall-8g8c-b256-s42
+  default_local_dir: checkpoints/MOPD/q1p7b-code-opdnative-resbrake-signall-8g8c-b256-s42

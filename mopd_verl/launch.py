@@ -320,6 +320,13 @@ def _audit_overrides(config: MOPDConfig) -> list[str]:
         f"{str(audit.control_token_loss_weighting_enabled).lower()}",
         "+mopd_audit.control_token_loss_weight=" f"{audit.control_token_loss_weight}",
         "+mopd_audit.control_token_other_weight=" f"{audit.control_token_other_weight}",
+        f"+mopd_audit.answer_state_scope='{audit.answer_state_scope}'",
+        "+mopd_audit.domain_answer_state_brake_token_ids="
+        f"{_hydra_int_list_dict(audit.domain_answer_state_brake_token_ids)}",
+        f"+mopd_audit.answer_state_code_candidates={audit.answer_state_code_candidates}",
+        f"+mopd_audit.answer_state_stop_token_id={audit.answer_state_stop_token_id}",
+        f"+mopd_audit.answer_state_reward_workers={audit.answer_state_reward_workers}",
+        f"+mopd_audit.answer_state_batch_timeout_seconds={audit.answer_state_batch_timeout_seconds}",
         "+mopd_audit.control_token_ids=" f"{_hydra_int_list(audit.control_token_ids)}",
         "+mopd_audit.domain_control_token_ids="
         f"{_hydra_int_list_dict(audit.domain_control_token_ids)}",

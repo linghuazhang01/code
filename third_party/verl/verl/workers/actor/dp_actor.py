@@ -791,6 +791,7 @@ class DataParallelPPOActor(BasePPOActor):
             "mopd_domain_loss_scale",
             "mopd_structure_position_mask",
             "mopd_control_position_mask",
+            "mopd_answer_state_direction",
             *PRECOMPUTED_KEYS,
         ):
             append_batch_key(key)

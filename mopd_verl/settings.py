@@ -323,6 +323,17 @@ class AuditConfig:
     # Weight of every valid position whose ID is NOT in domain_control_token_ids (fixed weighting only).
     # 1.0 = standard; 0.0 with control_token_loss_weight 1.0 trains only the listed tokens.
     control_token_other_weight: float = 1.0
+    # Answer-state, sign-aware gating of fixed control weighting (mopd_verl/domain_gradient/answer_state.py, 2026-12-02):
+    # every candidate answer is verified, each pool position gets the direction its state wants (+1 / -1), and ×W is kept
+    # only where the teacher's push on the sampled token (A = teacher - student logp) agrees. "post": positions after the
+    # first candidate; "all": also positions before it (by the outcome of the first candidate). Brake IDs = reflection
+    # role; the stop token = stop role; every other pool ID = concluding role.
+    answer_state_scope: str = "off"
+    domain_answer_state_brake_token_ids: dict[str, list[int]] = field(default_factory=dict)
+    answer_state_code_candidates: str = "complete"
+    answer_state_stop_token_id: int = 151645
+    answer_state_reward_workers: int = 32
+    answer_state_batch_timeout_seconds: float = 300.0
     control_token_ids: list[int] = field(default_factory=list)
     domain_control_token_ids: dict[str, list[int]] = field(default_factory=dict)
     control_token_candidate_ids: list[int] = field(default_factory=list)
@@ -672,6 +683,44 @@ def _same_model_path(left: Any, right: Any) -> bool:
     return os.path.normcase(os.path.normpath(str(left))) == os.path.normcase(
         os.path.normpath(str(right))
     )
+
+
+def _validate_answer_state(audit: "AuditConfig") -> None:
+    """Answer-state rules A/B run only on fixed per-domain control weighting (answer_state.py)."""
+
+    from mopd_verl.domain_gradient.answer_state import CODE_CANDIDATE_MODES, SCOPES
+
+    if not isinstance(audit.answer_state_scope, str) or audit.answer_state_scope not in SCOPES:
+        raise ValueError(f"audit.answer_state_scope must be one of {SCOPES} (quote 'off': bare off is a YAML boolean).")
+    if audit.answer_state_code_candidates not in CODE_CANDIDATE_MODES:
+        raise ValueError(f"audit.answer_state_code_candidates must be one of {CODE_CANDIDATE_MODES}.")
+    if audit.answer_state_scope == "off":
+        if audit.domain_answer_state_brake_token_ids:
+            raise ValueError("Answer-state brake IDs are set but answer_state_scope is off.")
+        return
+    if not (
+        audit.control_token_loss_weighting_enabled
+        and audit.domain_control_token_ids
+        and not audit.control_token_ids
+    ):
+        raise ValueError("Answer-state rules need fixed per-domain control weighting (domain_control_token_ids).")
+    if (
+        audit.control_token_online_selection_enabled
+        or audit.control_token_speed_weighting_enabled
+        or audit.control_token_phase_gate_enabled
+        or audit.control_token_span_weighting_enabled
+        or audit.control_token_adaptive_neighborhood_enabled
+    ):
+        raise ValueError("Answer-state rules support only fixed control weighting (no online/speed/phase/span/adaptive).")
+    if audit.answer_state_reward_workers < 1 or not audit.answer_state_batch_timeout_seconds > 0:
+        raise ValueError("audit.answer_state_reward_workers must be >= 1 and the batch timeout positive.")
+    missing = set(audit.domain_control_token_ids) - set(audit.domain_answer_state_brake_token_ids)
+    if missing:
+        raise ValueError(f"Answer-state gating needs brake (reflection) IDs for every pooled domain; missing {sorted(missing)}.")
+    for domain, ids in audit.domain_answer_state_brake_token_ids.items():
+        extra = set(int(i) for i in ids) - set(audit.domain_control_token_ids.get(domain, ()))
+        if extra:
+            raise ValueError(f"answer-state brake IDs not in the {domain!r} control pool: {sorted(extra)[:10]}")
 
 
 def load_config(path: str | Path) -> MOPDConfig:
@@ -1149,6 +1198,7 @@ def load_config(path: str | Path) -> MOPDConfig:
             )
         if audit.control_token_other_weight == 0.0 and audit.control_token_loss_weight == 0.0:
             raise ValueError("control_token_loss_weight and control_token_other_weight cannot both be 0.")
+    _validate_answer_state(audit)
     if (
         audit.control_token_loss_weighting_enabled
         and not audit.control_token_ids

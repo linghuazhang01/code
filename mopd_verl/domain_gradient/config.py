@@ -57,6 +57,12 @@ def _get(config: Any, key: str, default: Any = None) -> Any:
     return getattr(config, key, default)
 
 
+def _answer_state_enabled(meta: Any) -> bool:
+    from mopd_verl.domain_gradient.answer_state import normalize_scope
+
+    return normalize_scope(_get(meta, "answer_state_scope", "off")) != "off"
+
+
 def _domain_token_ids(
     value: Any,
 ) -> tuple[tuple[str, tuple[int, ...]], ...]:
@@ -224,6 +230,9 @@ class DomainGradientConfig:
     control_token_tail_weight: float = 1.0
     control_token_tail_selection_mode: str = "bottom_loss"
     control_token_other_weight: float = 1.0
+    # Answer-state gating (answer_state.py): the driver attaches mopd_answer_state_direction and the fixed control
+    # weighting gives the other weight to pool positions whose teacher push goes against the wanted direction.
+    answer_state_demote_enabled: bool = False
     token_taxonomy_version: str = "legacy"
     token_taxonomy_artifact_sha256: str = ""
     structure_token_loss_weighting_enabled: bool = False
@@ -495,6 +504,7 @@ class DomainGradientConfig:
             ),
             control_token_weight=float(_get(meta, "control_token_loss_weight", 1.0)),
             control_token_other_weight=float(_get(meta, "control_token_other_weight", 1.0)),
+            answer_state_demote_enabled=_answer_state_enabled(meta),
             control_token_ids=tuple(
                 dict.fromkeys(
                     int(token_id) for token_id in _get(meta, "control_token_ids", ())

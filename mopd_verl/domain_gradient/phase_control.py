@@ -180,10 +180,12 @@ def phase_token_weights(
     span_decay_tau: float,
     normalize_per_domain: bool,
     other_weight: float = 1.0,
+    demote_mask: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Build fixed domain-token or phase-shifted marker/span weights.
 
-    Non-target valid positions get ``other_weight`` (1.0 = standard).
+    Non-target valid positions get ``other_weight`` (1.0 = standard). Positions in ``demote_mask``
+    (answer-state rules A/B, see answer_state.py) also get ``other_weight``; normalisation follows.
     """
 
     marker_mask, _ = domain_control_masks(
@@ -212,6 +214,12 @@ def phase_token_weights(
             )
     else:
         targeting = marker_mask.float()
+    if demote_mask is not None:
+        if demote_mask.shape != targeting.shape:
+            raise ValueError(
+                f"demote_mask shape {tuple(demote_mask.shape)} does not match the responses {tuple(targeting.shape)}."
+            )
+        targeting = targeting * (~demote_mask.bool()).to(targeting.dtype)
 
     weights = float(other_weight) + (float(control_weight) - float(other_weight)) * targeting
     if not normalize_per_domain:

@@ -802,6 +802,32 @@ class DomainGradientAudit:
                         ),
                     )
                 else:
+                    demote_mask = None
+                    if self.config.answer_state_demote_enabled:
+                        from mopd_verl.domain_gradient.answer_state import (
+                            DIRECTION_KEY,
+                            demote_from_directions,
+                        )
+
+                        directions = model_inputs.get(DIRECTION_KEY)
+                        if directions is None:
+                            raise ValueError(
+                                "Answer-state gating is enabled but the batch has no "
+                                f"{DIRECTION_KEY} (attach_answer_state_directions on the driver)."
+                            )
+                        if "math_teacher_log_prob" in model_inputs:
+                            raise ValueError("Answer-state gating supports a single teacher only.")
+                        teacher = model_inputs.get("ref_log_prob")
+                        student = model_inputs.get("old_log_probs")
+                        if teacher is None or student is None:
+                            raise ValueError(
+                                "Answer-state gating needs ref_log_prob and old_log_probs "
+                                "(A = teacher - student log-prob of the sampled token)."
+                            )
+                        demote_mask = demote_from_directions(
+                            directions,
+                            teacher.float() - student.float(),
+                        )
                     token_weights = phase_token_weights(
                         token_ids,
                         response_mask,
@@ -817,6 +843,7 @@ class DomainGradientAudit:
                             self.config.control_token_normalize_per_domain
                         ),
                         other_weight=self.config.control_token_other_weight,
+                        demote_mask=demote_mask,
                     )
                 gradient_weights = gradient_weights * token_weights
             gradient_weights = gradient_weights * token_gradient_weights(
