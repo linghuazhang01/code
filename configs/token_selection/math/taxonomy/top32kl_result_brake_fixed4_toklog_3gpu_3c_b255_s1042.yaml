@@ -1,0 +1,21 @@
+# Qwen3-1.7B math-only Top-32 RKL OPD with 结果结构 ∪ 推理阻力 ×4 (R1), 3 colocated GPUs, batch 255, seed 1042 (data, rollout and trainer), 60 steps.
+# Second training seed for the R1 robustness check (2026-12-02); identical to top32kl_result_brake_fixed4_toklog_3gpu_3c_b255.yaml except the seed and run names.
+# Written by scripts/build_top32kl_result_brake_controls.py; do not edit by hand.
+extends: top32kl_result_brake_fixed4_toklog_3gpu_3c_b255.yaml
+runtime:
+  wandb_run_id: q1p7b-math-top32kl-resbrake-fixed4-toklog-3g3c-b255-s1042
+  wandb_resume: never
+data:
+  seed: 1042
+rollout:
+  seed: 1042
+audit:
+  output_dir: audit/q1p7b-math-top32kl-resbrake-fixed4-toklog-3g3c-b255-s1042
+paper_eval:
+  output_dir: eval_outputs/paper_suite/q1p7b-math-top32kl-resbrake-fixed4-toklog-3g3c-b255-s1042
+huggingface_checkpoint:
+  path_prefix: checkpoints/math/q1p7b-math-top32kl-resbrake-fixed4-toklog-3g3c-b255-s1042
+trainer:
+  seed: 1042
+  experiment_name: q1p7b-math-top32kl-resbrake-fixed4-toklog-3g3c-b255-s1042
+  default_local_dir: checkpoints/MOPD/q1p7b-math-top32kl-resbrake-fixed4-toklog-3g3c-b255-s1042
