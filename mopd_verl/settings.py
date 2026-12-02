@@ -329,6 +329,9 @@ class AuditConfig:
     # first candidate; "all": also positions before it (by the outcome of the first candidate). Brake IDs = reflection
     # role; the stop token = stop role; every other pool ID = concluding role.
     answer_state_scope: str = "off"
+    # "roles": the reflection / concluding / stop table above; "next_outcome": every pool token is reasoning and is judged
+    # by the answer it leads to (next right -> more, next wrong or none -> less, after a right answer -> less).
+    answer_state_rule: str = "roles"
     domain_answer_state_brake_token_ids: dict[str, list[int]] = field(default_factory=dict)
     answer_state_code_candidates: str = "complete"
     answer_state_stop_token_id: int = 151645
@@ -688,10 +691,12 @@ def _same_model_path(left: Any, right: Any) -> bool:
 def _validate_answer_state(audit: "AuditConfig") -> None:
     """Answer-state rules A/B run only on fixed per-domain control weighting (answer_state.py)."""
 
-    from mopd_verl.domain_gradient.answer_state import CODE_CANDIDATE_MODES, SCOPES
+    from mopd_verl.domain_gradient.answer_state import CODE_CANDIDATE_MODES, RULES, SCOPES
 
     if not isinstance(audit.answer_state_scope, str) or audit.answer_state_scope not in SCOPES:
         raise ValueError(f"audit.answer_state_scope must be one of {SCOPES} (quote 'off': bare off is a YAML boolean).")
+    if audit.answer_state_rule not in RULES:
+        raise ValueError(f"audit.answer_state_rule must be one of {RULES}.")
     if audit.answer_state_code_candidates not in CODE_CANDIDATE_MODES:
         raise ValueError(f"audit.answer_state_code_candidates must be one of {CODE_CANDIDATE_MODES}.")
     if audit.answer_state_scope == "off":
@@ -714,6 +719,10 @@ def _validate_answer_state(audit: "AuditConfig") -> None:
         raise ValueError("Answer-state rules support only fixed control weighting (no online/speed/phase/span/adaptive).")
     if audit.answer_state_reward_workers < 1 or not audit.answer_state_batch_timeout_seconds > 0:
         raise ValueError("audit.answer_state_reward_workers must be >= 1 and the batch timeout positive.")
+    if audit.answer_state_rule == "next_outcome":
+        if audit.domain_answer_state_brake_token_ids:
+            raise ValueError("answer_state_rule next_outcome treats every pool token alike; do not set brake IDs.")
+        return
     missing = set(audit.domain_control_token_ids) - set(audit.domain_answer_state_brake_token_ids)
     if missing:
         raise ValueError(f"Answer-state gating needs brake (reflection) IDs for every pooled domain; missing {sorted(missing)}.")

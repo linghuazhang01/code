@@ -19,6 +19,11 @@ Before the first candidate (``answer_state_scope: all`` only), all roles by the 
   +1 if the first candidate is right; -1 if it is wrong or the response has no candidate at all.
 A candidate whose scoring timed out or failed is unknown: positions it governs get 0 (and a fix needs a known-right next).
 
+``answer_state_rule: next_outcome`` (used for the 推理阻力 ∪ 解题结构 pool, where every pool token is reasoning) ignores the
+roles and judges each pool position by the answer it leads to: +1 if no right answer has been given yet and the next
+candidate is right; -1 if the next candidate is wrong or there is none; -1 after a right candidate (reasoning is no longer
+needed). Before the first candidate this is the outcome of the first candidate (scope ``all`` only).
+
 Candidates. Math: every closed ``\\boxed{...}`` (balanced braces). Code: every closed ```python block; with
 ``answer_state_code_candidates: complete`` only blocks that parse and read input or define a function. Each candidate is
 scored on its own by ``mopd_verl.mixed_reward.compute_score_batched``, wrapped so the scorer's last-answer extraction finds
@@ -39,6 +44,7 @@ import torch
 from mopd_verl.domain_gradient.structure_positions import _cfg_get, _domain_labels
 
 SCOPES = ("off", "post", "all")
+RULES = ("roles", "next_outcome")
 CODE_CANDIDATE_MODES = ("complete", "all")
 DIRECTION_KEY = "mopd_answer_state_direction"
 _OPEN, _CLOSE, _BOXED = b"```python", b"```", b"\\boxed"
@@ -178,6 +184,30 @@ def candidates(domain: str, text: bytes, code_mode: str) -> list[tuple[int, int,
 # --------------------------------------------------------------------------- directions
 
 
+def _next_outcome_directions(out, pool, starts, cands, labels, scope) -> np.ndarray:
+    n = len(out)
+    tok_of = lambda offset: int(np.searchsorted(starts, offset, side="right") - 1)
+    ends = [tok_of(e) for _, e, _ in cands]
+    lab = lambda value: 0 if value is None else (1 if value else -1)
+
+    if scope == "all":
+        hi = ends[0] + 1 if ends else n
+        d = lab(labels[0]) if ends else -1  # no candidate at all: the attempt failed
+        if d:
+            out[:hi][pool[:hi]] = d
+    for i, end in enumerate(ends):
+        lo, hi = end + 1, (ends[i + 1] + 1 if i + 1 < len(ends) else n)
+        if lo >= hi or labels[i] is None:
+            continue
+        if labels[i]:
+            d = -1  # already right: further reasoning is not needed
+        else:
+            d = lab(labels[i + 1]) if i + 1 < len(ends) else -1  # leads to the next answer, or to nothing
+        if d:
+            out[lo:hi][pool[lo:hi]] = d
+    return out
+
+
 def row_directions(
     token_ids: Sequence[int],
     starts: np.ndarray,
@@ -188,6 +218,7 @@ def row_directions(
     brake_ids: frozenset[int],
     stop_token_id: int,
     scope: str,
+    rule: str = "roles",
 ) -> np.ndarray:
     """Wanted direction (+1 / -1 / 0) for one response's valid tokens (see the module docstring)."""
 
@@ -197,6 +228,8 @@ def row_directions(
         return out
     ids = np.asarray(token_ids, dtype=np.int64)
     pool = np.isin(ids, np.fromiter(pool_ids, dtype=np.int64)) if pool_ids else np.zeros(n, dtype=bool)
+    if rule == "next_outcome":
+        return _next_outcome_directions(out, pool, starts, cands, labels, scope)
     reflect = pool & np.isin(ids, np.fromiter(brake_ids, dtype=np.int64)) if brake_ids else np.zeros(n, dtype=bool)
     stop = pool & (ids == stop_token_id)
     conclude = pool & ~reflect & ~stop
@@ -261,6 +294,9 @@ def attach_answer_state_directions(batch: Any, tokenizer: Any, config: Any, scor
     if code_mode not in CODE_CANDIDATE_MODES:
         raise ValueError(f"answer_state_code_candidates must be one of {CODE_CANDIDATE_MODES}, got {code_mode!r}")
     stop_id = int(_cfg_get(config, "answer_state_stop_token_id", 151645))
+    rule = str(_cfg_get(config, "answer_state_rule", "roles") or "roles")
+    if rule not in RULES:
+        raise ValueError(f"answer_state_rule must be one of {RULES}, got {rule!r}")
     if score_fn is None:
         score_fn = _default_score_fn(int(_cfg_get(config, "answer_state_reward_workers", 32)),
                                      float(_cfg_get(config, "answer_state_batch_timeout_seconds", 300.0)))
@@ -305,7 +341,8 @@ def attach_answer_state_directions(batch: Any, tokenizer: Any, config: Any, scor
     for w, (row, columns, ids, starts, cands) in enumerate(work):
         domain = domains[row]
         d = row_directions(ids, starts, cands, per_row.get(w, []), pool_ids=pools[domain],
-                           brake_ids=brakes.get(domain, frozenset()), stop_token_id=stop_id, scope=scope)
+                           brake_ids=brakes.get(domain, frozenset()), stop_token_id=stop_id, scope=scope,
+                           rule=rule)
         hit = d != 0
         if hit.any():
             directions[row, torch.as_tensor(columns[hit], device=directions.device)] = torch.as_tensor(

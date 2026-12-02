@@ -252,3 +252,73 @@ def test_variants_change_only_answer_state(domain: str, tag: str) -> None:
     assert cfg.trainer.n_gpus_per_node == cfg.worker_placement.actor_rollout.n_gpus_per_node == 8
     assert not cfg.worker_placement.separate_ref_policy and cfg.rollout.gpu_memory_utilization == 0.6
     assert cfg.trainer.total_training_steps == 60 and cfg.trainer.save_freq == 1 and cfg.trainer.seed == 42
+
+# ---------------------------------------------------------------- next_outcome rule (推理阻力 ∪ 解题结构 pool)
+
+SOLVE = 641  # a 解题结构 ID; under next_outcome every pool token is treated alike
+BS_POOL = frozenset({BUT, SOLVE})
+# 0 But | 1 Let | 2 box1 | 3 But | 4 Let | 5 box2 | 6 But | 7 Let | 8 box3 | 9 But
+BS_PIECES = [(BUT, b"But"), (SOLVE, b"Let"), (X, b"\\boxed{1}"), (BUT, b"But"), (SOLVE, b"Let"), (X, b"\\boxed{2}"),
+             (BUT, b"But"), (SOLVE, b"Let"), (X, b"\\boxed{3}"), (BUT, b"But")]
+
+
+def _next(labels, scope):
+    ids, starts, text = _row(BS_PIECES)
+    return list(row_directions(ids, starts, candidates("math", text, "complete"), labels, pool_ids=BS_POOL,
+                               brake_ids=frozenset(), stop_token_id=EOS, scope=scope, rule="next_outcome"))
+
+
+def test_next_outcome_judges_reasoning_by_the_answer_it_leads_to() -> None:
+    # W, W, R: prefix leads to wrong (-1); after W1 leads to wrong (-1); after W2 leads to right (+1); after R (-1)
+    assert _next([False, False, True], "all") == [-1, -1, 0, -1, -1, 0, 1, 1, 0, -1]
+    assert _next([False, False, True], "post") == [0, 0, 0, -1, -1, 0, 1, 1, 0, -1]
+    # R first: prefix +1, everything after a right answer -1 (even a later fix)
+    assert _next([True, False, True], "all") == [1, 1, 0, -1, -1, 0, 1, 1, 0, -1]
+    assert _next([None, False, True], "all") == [0, 0, 0, 0, 0, 0, 1, 1, 0, -1]
+
+
+def test_next_outcome_no_candidate() -> None:
+    ids, starts, text = _row([(BUT, b"But"), (SOLVE, b"Let"), (X, b"x")])
+    d = row_directions(ids, starts, [], [], pool_ids=BS_POOL, brake_ids=frozenset(), stop_token_id=EOS, scope="all",
+                       rule="next_outcome")
+    assert list(d) == [-1, -1, 0]
+
+
+BS_BASE = "top32kl_brake_solve_fixed4_toklog_4gpu_4c_b256.yaml"
+
+
+@pytest.mark.parametrize("domain", sorted(FOLDERS))
+def test_brake_solve_base_rebuild(domain: str) -> None:
+    path = FOLDERS[domain] / BS_BASE
+    cfg = load_config(path); a = cfg.audit
+    full = CLASSES[domain]["full_classes"]
+    assert set(a.domain_control_token_ids[domain]) == set(full["brake"]["ids"]) | set(full["solve"]["ids"])
+    assert len(a.domain_control_token_ids[domain]) == {"math": 140, "code": 163}[domain]
+    assert (a.control_token_loss_weight, a.control_token_other_weight) == (4.0, 1.0) and a.control_token_normalize_per_domain
+    assert not a.control_token_online_selection_enabled and a.answer_state_scope == "off"
+    assert cfg.actor.distill_mode == "topk_renormalized_reverse_kl" and cfg.actor.topk_distill_k == 32
+    assert cfg.runtime.wandb_run_id == f"q1p7b-{domain}-top32kl-brakesolve100-fixed4-4g-b256-s42"
+    assert _diff(path, FOLDERS[domain] / "uniform_top32kl_toklog_4gpu_4c_b256.yaml") <= {
+        "audit.control_token_loss_weighting_enabled", "audit.domain_control_token_ids", "region_dpo.domain_control_token_ids"}
+
+
+@pytest.mark.parametrize("domain,tag,scope", [(d, t, s) for d in sorted(FOLDERS) for t, s in (("nextpost", "post"), ("nextall", "all"))])
+def test_brake_solve_variants(domain: str, tag: str, scope: str) -> None:
+    path = FOLDERS[domain] / f"top32kl_brake_solve_fixed4_{tag}_toklog_4gpu_4c_b256.yaml"
+    assert _diff(path, FOLDERS[domain] / BS_BASE) == {"audit.answer_state_scope", "audit.answer_state_rule"}
+    cfg = load_config(path); a = cfg.audit
+    assert a.answer_state_scope == scope and a.answer_state_rule == "next_outcome" and not a.domain_answer_state_brake_token_ids
+    assert cfg.runtime.wandb_run_id == cfg.trainer.experiment_name == f"q1p7b-{domain}-top32kl-bs100-{tag}-4g4c-b256-s42"
+    assert len(cfg.runtime.wandb_run_id) <= 64
+    assert cfg.data.train_batch_size == cfg.actor.ppo_mini_batch_size == 256
+    assert cfg.trainer.n_gpus_per_node == cfg.worker_placement.actor_rollout.n_gpus_per_node == 4
+    assert not cfg.worker_placement.separate_ref_policy and cfg.rollout.gpu_memory_utilization == 0.6
+    assert cfg.trainer.total_training_steps == 60 and cfg.trainer.save_freq == 1 and cfg.trainer.seed == 42
+
+
+def test_next_outcome_rejects_brake_ids() -> None:
+    a = load_config(FOLDERS["math"] / "top32kl_brake_solve_fixed4_nextall_toklog_4gpu_4c_b256.yaml").audit
+    with pytest.raises(ValueError):
+        _validate_answer_state(replace(a, domain_answer_state_brake_token_ids={"math": [BUT]}))
+    with pytest.raises(ValueError):
+        _validate_answer_state(replace(a, answer_state_rule="other"))

@@ -1,0 +1,22 @@
+# Qwen3-1.7B code-only Top-32 RKL OPD, 推理阻力 ∪ 解题结构 ×4 (mean one), plus answer-state gating 'nextall' (all pool positions):
+# each reasoning position is judged by the answer it leads to (next right -> more; next wrong or none, or already right ->
+# less) and keeps ×4 only where the teacher's push on the sampled token (A = teacher - student logp) agrees; else weight 1.
+# Candidates verified with the training scorer each step (math: every \\boxed{}, code: closed ```python blocks that look complete).
+# Identical to top32kl_brake_solve_fixed4_toklog_4gpu_4c_b256.yaml except the answer-state fields and the run names. 4 colocated GPUs, batch 256, seed 42, 60 steps.
+# Written by scripts/build_top32kl_brake_solve_answer_state_configs.py; do not edit by hand.
+extends: top32kl_brake_solve_fixed4_toklog_4gpu_4c_b256.yaml
+runtime:
+  wandb_run_id: q1p7b-code-top32kl-bs100-nextall-4g4c-b256-s42
+  wandb_resume: never
+audit:
+  answer_state_scope: 'all'
+  answer_state_rule: next_outcome
+  answer_state_code_candidates: complete
+  output_dir: audit/q1p7b-code-top32kl-bs100-nextall-4g4c-b256-s42
+paper_eval:
+  output_dir: eval_outputs/paper_suite/q1p7b-code-top32kl-bs100-nextall-4g4c-b256-s42
+huggingface_checkpoint:
+  path_prefix: checkpoints/code/q1p7b-code-top32kl-bs100-nextall-4g4c-b256-s42
+trainer:
+  experiment_name: q1p7b-code-top32kl-bs100-nextall-4g4c-b256-s42
+  default_local_dir: checkpoints/MOPD/q1p7b-code-top32kl-bs100-nextall-4g4c-b256-s42

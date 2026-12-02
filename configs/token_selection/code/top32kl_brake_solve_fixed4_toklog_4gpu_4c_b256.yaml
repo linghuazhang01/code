@@ -1,0 +1,38 @@
+# Qwen3-1.7B code-only equal-weight Top-32 RKL OPD with 推理阻力 ∪ 解题结构 up-weighted ×4, mean one per domain, 4 colocated
+# GPUs, global batch 256, seed 42, 60 steps. Rebuilt 2026-12-02 from the W&B config of q1p7b-code-top32kl-brakesolve100-fixed4-4g-b256-s42
+# (project MOPD, 2026-11-23, trained elsewhere); keeps that run id as the reference for the answer-state variants. Do not
+# relaunch under this name. Pool = full 推理阻力 ∪ full 解题结构, 163 IDs, sha256 288ce2a87fbbcdf9.
+# Written by scripts/build_top32kl_brake_solve_answer_state_configs.py; do not edit by hand.
+extends: uniform_top32kl_toklog_4gpu_4c_b256.yaml
+runtime:
+  wandb_run_id: q1p7b-code-top32kl-brakesolve100-fixed4-4g-b256-s42
+  wandb_resume: never
+audit:
+  control_token_loss_weighting_enabled: true
+  control_token_online_selection_enabled: false
+  control_token_normalize_per_domain: true
+  control_token_phase_gate_enabled: false
+  control_token_span_weighting_enabled: false
+  control_token_speed_weighting_enabled: false
+  control_token_ids: []
+  domain_control_token_ids:
+    code: [2, 30, 333, 421, 537, 641, 714, 758, 902, 979, 990, 1035, 1077, 1128, 1184, 1205, 1231, 1246, 1249, 1366, 1401,
+      1410, 1416, 1490, 1513, 1549, 1592, 1654, 1667, 1714, 1744, 1752, 1779, 1891, 1896, 1921, 1939, 1988, 2014,
+      2058, 2152, 2308, 2411, 2461, 2505, 2578, 2585, 2661, 2679, 2691, 2704, 2753, 2806, 2908, 2987, 3055, 3060,
+      3119, 3171, 3197, 3270, 3425, 3602, 3650, 3735, 3796, 3880, 3973, 3983, 4120, 4157, 4230, 4248, 4354, 4396,
+      4457, 4460, 4504, 4518, 4522, 4636, 4968, 5048, 5097, 5145, 5185, 5309, 5443, 5486, 5512, 5549, 5571, 5795,
+      5937, 5978, 6025, 6771, 6979, 7036, 7379, 7854, 7952, 8088, 8116, 8253, 8282, 8318, 8603, 9008, 9258, 9454,
+      9658, 9680, 9735, 9834, 10061, 10349, 10354, 10783, 11047, 11209, 11538, 11778, 11997, 12090, 12341, 12440,
+      12564, 12831, 13295, 13383, 13824, 14190, 14312, 14374, 14561, 14822, 15967, 16585, 18214, 18804, 19813, 19928,
+      20017, 21930, 22043, 22079, 22201, 22603, 27706, 27745, 30787, 39861, 39970, 40325, 45451, 46024, 52592, 53084,
+      54340, 70971, 78064, 89006]
+  control_token_loss_weight: 4.0
+  control_token_other_weight: 1.0
+  output_dir: audit/q1p7b-code-top32kl-brakesolve100-fixed4-4g-b256-s42
+paper_eval:
+  output_dir: eval_outputs/paper_suite/q1p7b-code-top32kl-brakesolve100-fixed4-4g-b256-s42
+huggingface_checkpoint:
+  path_prefix: checkpoints/code/q1p7b-code-top32kl-brakesolve100-fixed4-4g-b256-s42
+trainer:
+  experiment_name: q1p7b-code-top32kl-brakesolve100-fixed4-4g-b256-s42
+  default_local_dir: checkpoints/MOPD/q1p7b-code-top32kl-brakesolve100-fixed4-4g-b256-s42
