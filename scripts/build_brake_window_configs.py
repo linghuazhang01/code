@@ -16,6 +16,12 @@ Anchors = full 推理阻力 (Math 65 IDs, Code 54).
 top32kl_brake_solve_fixed4_toklog_8gpu_8c_b256.yaml = the same M1 fields on uniform_top32kl_toklog_8gpu_8c_b256.yaml (the
 same-topology M1 reference, launchable), and the 8-GPU variants extend it.
 
+Brake-only family (2026-12-15, author: only 推理阻力 shows the post-token window, so base everything on 推理阻力 alone):
+M1 = top32kl_brake_fixed4_toklog_{4gpu_4c,8gpu_8c}_b256.yaml, pool = full 推理阻力 ×4, others ×1, mean one per domain,
+on the equal-weight Top-32 parent of that topology, with M4 on (M4 stays on in every file for the audit). Variants
+top32kl_brake_{m1m2,m1m3,m1m2m3}_toklog_*.yaml extend it with the same M2 / M3 settings as above; the window skips only
+推理阻力 positions (the pool). Run ids q1p7b-<domain>-top32kl-brk-<m1|m1m2|m1m3|m1m2m3>-<4g4c|8g8c>-b256-s42.
+
 Usage: python scripts/build_brake_window_configs.py
 """
 from __future__ import annotations
@@ -139,6 +145,89 @@ def render(domain: str, tag: str, topo: str = "4gpu_4c") -> str:
     return "\n".join(lines) + "\n"
 
 
+UNIFORM_PARENT = {"4gpu_4c": "uniform_top32kl_toklog_4gpu_4c_b256.yaml", "8gpu_8c": M1_8GPU_PARENT}
+
+
+def brake_base(topo: str) -> str:
+    return f"top32kl_brake_fixed4_toklog_{topo}_b256.yaml"
+
+
+def brake_run(domain: str, tag: str, topo: str) -> str:
+    return f"q1p7b-{domain}-top32kl-brk-{tag}-{TOPOLOGIES[topo]}-b256-s42"
+
+
+def window_fields(domain: str, window: bool, adaptive: bool) -> list[str]:
+    lines = [f"  brake_window_enabled: {str(window).lower()}"]
+    if window:
+        lines += [f"  brake_window_length: {WINDOW}", f"  brake_window_weight: {WEIGHT}",
+                  f"  brake_window_prose_only: {str(domain == 'code').lower()}"]
+    lines.append(f"  adaptive_control_weight_enabled: {str(adaptive).lower()}")
+    if adaptive:
+        lines += ["  adaptive_control_weight_min: 1.0", f"  adaptive_control_weight_max: {WEIGHT}"]
+    return lines
+
+
+def render_brake_m1(domain: str, topo: str) -> str:
+    """Brake-only M1 + M4: full 推理阻力 ×4, mean one, monitor on."""
+
+    ids = brake(domain)
+    gpus = int(topo.split("gpu")[0])
+    run = brake_run(domain, "m1", topo)
+    lines = [
+        f"# Qwen3-1.7B {domain}-only equal-weight Top-32 RKL OPD with full 推理阻力 ({len(ids)} IDs) up-weighted ×4, others ×1,",
+        f"# mean one per domain (brake-only M1), plus the M4 brake monitor (brake_monitor/*, <audit>/brake_monitor.jsonl).",
+        f"# {gpus} colocated GPUs, batch 256, seed 42, 60 steps. Base of the brake-only M2 / M3 variants.",
+        "# Logic: mopd_verl/domain_gradient/brake_window.py; analysis/brake-neighborhood-20261215/README.md.",
+        "# Written by scripts/build_brake_window_configs.py; do not edit by hand.",
+        f"extends: {UNIFORM_PARENT[topo]}",
+        "runtime:",
+        f"  wandb_run_id: {run}",
+        "  wandb_resume: never",
+        "audit:",
+        "  control_token_loss_weighting_enabled: true",
+        "  control_token_online_selection_enabled: false",
+        "  control_token_normalize_per_domain: true",
+        "  control_token_phase_gate_enabled: false",
+        "  control_token_span_weighting_enabled: false",
+        "  control_token_speed_weighting_enabled: false",
+        "  control_token_ids: []",
+        "  domain_control_token_ids:",
+        f"    {domain}: [{wrap(ids)}]",
+        "  control_token_loss_weight: 4.0",
+        "  control_token_other_weight: 1.0",
+        "  brake_monitor_enabled: true",
+        "  domain_brake_window_anchor_token_ids:",
+        f"    {domain}: [{wrap(ids)}]",
+        *window_fields(domain, False, False),
+        *names(domain, run),
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def render_brake(domain: str, tag: str, topo: str) -> str:
+    """Brake-only M1 + M2 / M3 (M4 inherited from the base)."""
+
+    window, adaptive, what = VARIANTS[tag]
+    gpus = int(topo.split("gpu")[0])
+    run = brake_run(domain, tag, topo)
+    lines = [
+        f"# Qwen3-1.7B {domain}-only Top-32 RKL OPD, full 推理阻力 ×4 (brake-only M1, mean one), plus {what}.",
+        "# M4 brake monitor on (inherited). Window anchors = the pool = full 推理阻力.",
+        f"# Identical to {brake_base(topo)} except the fields below and the run names. {gpus} colocated GPUs, batch 256,"
+        " seed 42, 60 steps.",
+        "# Logic: mopd_verl/domain_gradient/brake_window.py; analysis/brake-neighborhood-20261215/README.md.",
+        "# Written by scripts/build_brake_window_configs.py; do not edit by hand.",
+        f"extends: {brake_base(topo)}",
+        "runtime:",
+        f"  wandb_run_id: {run}",
+        "  wandb_resume: never",
+        "audit:",
+        *window_fields(domain, window, adaptive),
+        *names(domain, run),
+    ]
+    return "\n".join(lines) + "\n"
+
+
 def main() -> None:
     for domain, folder in FOLDERS.items():
         path = folder / base("8gpu_8c")
@@ -148,6 +237,14 @@ def main() -> None:
             for tag in VARIANTS:
                 path = folder / f"top32kl_brake_solve_{tag}_toklog_{topo}_b256.yaml"
                 path.write_text(render(domain, tag, topo))
+                print(path.relative_to(ROOT))
+        for topo in TOPOLOGIES:
+            path = folder / brake_base(topo)
+            path.write_text(render_brake_m1(domain, topo))
+            print(path.relative_to(ROOT))
+            for tag in VARIANTS:
+                path = folder / f"top32kl_brake_{tag}_toklog_{topo}_b256.yaml"
+                path.write_text(render_brake(domain, tag, topo))
                 print(path.relative_to(ROOT))
 
 

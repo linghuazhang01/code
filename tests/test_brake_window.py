@@ -221,6 +221,32 @@ def test_configs_extend_m1_and_set_only_the_new_fields(domain: str, tag: str, to
     assert len(a.output_dir.split("/")[-1]) <= 64 and tag in a.output_dir
 
 
+@pytest.mark.parametrize("topo", ["4gpu_4c", "8gpu_8c"])
+@pytest.mark.parametrize("domain", ["math", "code"])
+@pytest.mark.parametrize("tag", ("fixed4",) + TAGS)
+def test_brake_only_family(domain: str, tag: str, topo: str) -> None:
+    cfg = load_config(FOLDERS[domain] / f"top32kl_brake_{tag}_toklog_{topo}_b256.yaml")
+    a = cfg.audit
+    ids = sorted(CLASSES[domain]["full_classes"]["brake"]["ids"])
+    assert sorted(a.domain_control_token_ids[domain]) == ids and list(a.domain_control_token_ids) == [domain]
+    assert sorted(a.domain_brake_window_anchor_token_ids[domain]) == ids
+    assert a.control_token_loss_weight == 4.0 and a.control_token_other_weight == 1.0
+    assert a.control_token_normalize_per_domain and not a.control_token_online_selection_enabled
+    assert a.brake_monitor_enabled  # M4 always on
+    assert a.brake_window_enabled == ("m2" in tag) and a.adaptive_control_weight_enabled == ("m3" in tag)
+    assert a.brake_window_prose_only == (domain == "code" and "m2" in tag)
+    if "m2" in tag:
+        assert (a.brake_window_length, a.brake_window_weight) == (3, 4.0)
+    run = a.output_dir.split("/")[-1]
+    assert run == f"q1p7b-{domain}-top32kl-brk-{'m1' if tag == 'fixed4' else tag}-{topo.replace('gpu_', 'g')}-b256-s42"
+    assert len(run) <= 64 and cfg.runtime.wandb_run_id == run == cfg.trainer.experiment_name
+    gpus = int(topo.split("gpu")[0])
+    assert cfg.trainer.n_gpus_per_node == gpus and cfg.data.train_batch_size == 256
+    assert cfg.rollout.gpu_memory_utilization == 0.6
+    uniform = load_config(FOLDERS[domain] / f"uniform_top32kl_toklog_{topo}_b256.yaml")
+    assert cfg.actor == uniform.actor and cfg.rollout == uniform.rollout and cfg.data == uniform.data
+
+
 def test_validation_rejects_bad_settings() -> None:
     a = _audit("math", "m1m2m3")
     _validate_brake_window(a)
@@ -261,3 +287,8 @@ def test_builder_is_up_to_date() -> None:
             for tag in module.VARIANTS:
                 path = folder / f"top32kl_brake_solve_{tag}_toklog_{topo}_b256.yaml"
                 assert path.read_text() == module.render(domain, tag, topo)
+        for topo in module.TOPOLOGIES:
+            assert (folder / module.brake_base(topo)).read_text() == module.render_brake_m1(domain, topo)
+            for tag in module.VARIANTS:
+                path = folder / f"top32kl_brake_{tag}_toklog_{topo}_b256.yaml"
+                assert path.read_text() == module.render_brake(domain, tag, topo)

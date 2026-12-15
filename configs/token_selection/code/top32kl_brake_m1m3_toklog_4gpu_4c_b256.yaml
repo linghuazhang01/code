@@ -1,0 +1,22 @@
+# Qwen3-1.7B code-only Top-32 RKL OPD, full 推理阻力 ×4 (brake-only M1, mean one), plus M3: pool weight = clip(mean(-A|pool) / mean(-A|other), 1, 4) per domain and step.
+# M4 brake monitor on (inherited). Window anchors = the pool = full 推理阻力.
+# Identical to top32kl_brake_fixed4_toklog_4gpu_4c_b256.yaml except the fields below and the run names. 4 colocated GPUs, batch 256, seed 42, 60 steps.
+# Logic: mopd_verl/domain_gradient/brake_window.py; analysis/brake-neighborhood-20261215/README.md.
+# Written by scripts/build_brake_window_configs.py; do not edit by hand.
+extends: top32kl_brake_fixed4_toklog_4gpu_4c_b256.yaml
+runtime:
+  wandb_run_id: q1p7b-code-top32kl-brk-m1m3-4g4c-b256-s42
+  wandb_resume: never
+audit:
+  brake_window_enabled: false
+  adaptive_control_weight_enabled: true
+  adaptive_control_weight_min: 1.0
+  adaptive_control_weight_max: 4.0
+  output_dir: audit/q1p7b-code-top32kl-brk-m1m3-4g4c-b256-s42
+paper_eval:
+  output_dir: eval_outputs/paper_suite/q1p7b-code-top32kl-brk-m1m3-4g4c-b256-s42
+huggingface_checkpoint:
+  path_prefix: checkpoints/code/q1p7b-code-top32kl-brk-m1m3-4g4c-b256-s42
+trainer:
+  experiment_name: q1p7b-code-top32kl-brk-m1m3-4g4c-b256-s42
+  default_local_dir: checkpoints/MOPD/q1p7b-code-top32kl-brk-m1m3-4g4c-b256-s42

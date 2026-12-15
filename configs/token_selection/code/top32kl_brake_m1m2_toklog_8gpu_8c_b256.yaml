@@ -1,0 +1,23 @@
+# Qwen3-1.7B code-only Top-32 RKL OPD, full 推理阻力 ×4 (brake-only M1, mean one), plus M2: the 3 positions after each 推理阻力 token that are not pool positions ×4.
+# M4 brake monitor on (inherited). Window anchors = the pool = full 推理阻力.
+# Identical to top32kl_brake_fixed4_toklog_8gpu_8c_b256.yaml except the fields below and the run names. 8 colocated GPUs, batch 256, seed 42, 60 steps.
+# Logic: mopd_verl/domain_gradient/brake_window.py; analysis/brake-neighborhood-20261215/README.md.
+# Written by scripts/build_brake_window_configs.py; do not edit by hand.
+extends: top32kl_brake_fixed4_toklog_8gpu_8c_b256.yaml
+runtime:
+  wandb_run_id: q1p7b-code-top32kl-brk-m1m2-8g8c-b256-s42
+  wandb_resume: never
+audit:
+  brake_window_enabled: true
+  brake_window_length: 3
+  brake_window_weight: 4.0
+  brake_window_prose_only: true
+  adaptive_control_weight_enabled: false
+  output_dir: audit/q1p7b-code-top32kl-brk-m1m2-8g8c-b256-s42
+paper_eval:
+  output_dir: eval_outputs/paper_suite/q1p7b-code-top32kl-brk-m1m2-8g8c-b256-s42
+huggingface_checkpoint:
+  path_prefix: checkpoints/code/q1p7b-code-top32kl-brk-m1m2-8g8c-b256-s42
+trainer:
+  experiment_name: q1p7b-code-top32kl-brk-m1m2-8g8c-b256-s42
+  default_local_dir: checkpoints/MOPD/q1p7b-code-top32kl-brk-m1m2-8g8c-b256-s42
