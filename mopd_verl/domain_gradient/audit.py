@@ -828,6 +828,32 @@ class DomainGradientAudit:
                             directions,
                             teacher.float() - student.float(),
                         )
+                    window_kwargs = {}
+                    if self.config.brake_window_enabled or self.config.adaptive_control_weight_enabled:
+                        from mopd_verl.domain_gradient.brake_window import (
+                            ADAPTIVE_CONTROL_KEY,
+                            ADAPTIVE_WINDOW_KEY,
+                            WINDOW_MASK_KEY,
+                        )
+
+                        window_kwargs["window_weight"] = self.config.brake_window_weight
+                        if self.config.brake_window_enabled:
+                            window = model_inputs.get(WINDOW_MASK_KEY)
+                            if window is None:
+                                raise ValueError(
+                                    f"Brake window weighting is enabled but the batch has no {WINDOW_MASK_KEY} "
+                                    "(attach_brake_window on the driver)."
+                                )
+                            window_kwargs["window_mask"] = window
+                        if self.config.adaptive_control_weight_enabled:
+                            row_control = model_inputs.get(ADAPTIVE_CONTROL_KEY)
+                            if row_control is None:
+                                raise ValueError(
+                                    f"Adaptive control weight is enabled but the batch has no {ADAPTIVE_CONTROL_KEY}."
+                                )
+                            window_kwargs["row_control_weight"] = row_control
+                            if self.config.brake_window_enabled:
+                                window_kwargs["row_window_weight"] = model_inputs.get(ADAPTIVE_WINDOW_KEY)
                     token_weights = phase_token_weights(
                         token_ids,
                         response_mask,
@@ -844,6 +870,7 @@ class DomainGradientAudit:
                         ),
                         other_weight=self.config.control_token_other_weight,
                         demote_mask=demote_mask,
+                        **window_kwargs,
                     )
                 gradient_weights = gradient_weights * token_weights
             gradient_weights = gradient_weights * token_gradient_weights(

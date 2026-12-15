@@ -337,6 +337,24 @@ class AuditConfig:
     answer_state_stop_token_id: int = 151645
     answer_state_reward_workers: int = 32
     answer_state_batch_timeout_seconds: float = 300.0
+    # Brake window (M2), adaptive control weight (M3) and brake monitor (M4), mopd_verl/domain_gradient/brake_window.py
+    # (2026-12-15, analysis/brake-neighborhood-20261215). All need fixed per-domain control weighting except the monitor.
+    # M2: positions +1..+brake_window_length after an anchor (brake) token that are not pool positions get
+    # brake_window_weight (None = control_token_loss_weight); with brake_window_prose_only anchors inside ``` fences
+    # (brake_window_fence_token_ids) open no window.
+    brake_window_enabled: bool = False
+    domain_brake_window_anchor_token_ids: dict[str, list[int]] = field(default_factory=dict)
+    brake_window_length: int = 3
+    brake_window_weight: float | None = None
+    brake_window_prose_only: bool = False
+    brake_window_fence_token_ids: list[int] = field(default_factory=lambda: [41233, 54275, 73594])
+    # M3: per domain and step, pool (and window) weight = clip(mean(-A | group) / mean(-A | other), min, max),
+    # A = teacher - student log-prob of the sampled token (a per-position reverse-KL ratio).
+    adaptive_control_weight_enabled: bool = False
+    adaptive_control_weight_min: float = 1.0
+    adaptive_control_weight_max: float = 4.0
+    # M4: brake rate, A and entropies around the brake (anchor) tokens per step -> metrics + <audit>/brake_monitor.jsonl.
+    brake_monitor_enabled: bool = False
     control_token_ids: list[int] = field(default_factory=list)
     domain_control_token_ids: dict[str, list[int]] = field(default_factory=dict)
     control_token_candidate_ids: list[int] = field(default_factory=list)
@@ -730,6 +748,50 @@ def _validate_answer_state(audit: "AuditConfig") -> None:
         extra = set(int(i) for i in ids) - set(audit.domain_control_token_ids.get(domain, ()))
         if extra:
             raise ValueError(f"answer-state brake IDs not in the {domain!r} control pool: {sorted(extra)[:10]}")
+
+
+def _validate_brake_window(audit: "AuditConfig") -> None:
+    """Brake window (M2) / adaptive weight (M3) / monitor (M4), brake_window.py."""
+
+    uses_anchor = audit.brake_window_enabled or audit.brake_monitor_enabled
+    if audit.domain_brake_window_anchor_token_ids and not uses_anchor:
+        raise ValueError("Brake-window anchor IDs are set but neither brake_window_enabled nor brake_monitor_enabled is on.")
+    if uses_anchor and not audit.domain_brake_window_anchor_token_ids:
+        raise ValueError("brake_window_enabled / brake_monitor_enabled need domain_brake_window_anchor_token_ids.")
+    if audit.brake_window_length < 1:
+        raise ValueError("audit.brake_window_length must be >= 1.")
+    if audit.brake_window_weight is not None and not (
+        math.isfinite(audit.brake_window_weight) and audit.brake_window_weight >= 0.0
+    ):
+        raise ValueError("audit.brake_window_weight must be finite and non-negative.")
+    if audit.brake_window_prose_only and not audit.brake_window_enabled:
+        raise ValueError("brake_window_prose_only needs brake_window_enabled.")
+    low, high = audit.adaptive_control_weight_min, audit.adaptive_control_weight_max
+    if not (math.isfinite(low) and math.isfinite(high) and 0.0 <= low <= high):
+        raise ValueError("audit.adaptive_control_weight_min/max must be finite with 0 <= min <= max.")
+    if not (audit.brake_window_enabled or audit.adaptive_control_weight_enabled):
+        return
+    if not (
+        audit.control_token_loss_weighting_enabled
+        and audit.domain_control_token_ids
+        and not audit.control_token_ids
+    ):
+        raise ValueError("Brake window / adaptive weight need fixed per-domain control weighting (domain_control_token_ids).")
+    if (
+        audit.control_token_online_selection_enabled
+        or audit.control_token_speed_weighting_enabled
+        or audit.control_token_phase_gate_enabled
+        or audit.control_token_span_weighting_enabled
+        or audit.control_token_adaptive_neighborhood_enabled
+        or audit.answer_state_scope != "off"
+    ):
+        raise ValueError(
+            "Brake window / adaptive weight support only fixed control weighting (no online/speed/phase/span/adaptive "
+            "neighbourhood/answer-state)."
+        )
+    for domain in audit.domain_brake_window_anchor_token_ids:
+        if domain not in audit.domain_control_token_ids:
+            raise ValueError(f"Brake-window anchor domain {domain!r} has no control pool.")
 
 
 def load_config(path: str | Path) -> MOPDConfig:
@@ -1208,6 +1270,7 @@ def load_config(path: str | Path) -> MOPDConfig:
         if audit.control_token_other_weight == 0.0 and audit.control_token_loss_weight == 0.0:
             raise ValueError("control_token_loss_weight and control_token_other_weight cannot both be 0.")
     _validate_answer_state(audit)
+    _validate_brake_window(audit)
     if (
         audit.control_token_loss_weighting_enabled
         and not audit.control_token_ids

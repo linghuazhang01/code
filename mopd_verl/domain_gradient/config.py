@@ -233,6 +233,11 @@ class DomainGradientConfig:
     # Answer-state gating (answer_state.py): the driver attaches mopd_answer_state_direction and the fixed control
     # weighting gives the other weight to pool positions whose teacher push goes against the wanted direction.
     answer_state_demote_enabled: bool = False
+    # Brake window (M2) and adaptive control weight (M3), brake_window.py: the driver attaches the window mask and the
+    # per-row weights; the fixed control weighting applies them before per-domain normalisation.
+    brake_window_enabled: bool = False
+    brake_window_weight: float = 1.0
+    adaptive_control_weight_enabled: bool = False
     token_taxonomy_version: str = "legacy"
     token_taxonomy_artifact_sha256: str = ""
     structure_token_loss_weighting_enabled: bool = False
@@ -505,6 +510,13 @@ class DomainGradientConfig:
             control_token_weight=float(_get(meta, "control_token_loss_weight", 1.0)),
             control_token_other_weight=float(_get(meta, "control_token_other_weight", 1.0)),
             answer_state_demote_enabled=_answer_state_enabled(meta),
+            brake_window_enabled=bool(_get(meta, "brake_window_enabled", False)),
+            brake_window_weight=float(
+                _get(meta, "brake_window_weight", None)
+                if _get(meta, "brake_window_weight", None) is not None
+                else _get(meta, "control_token_loss_weight", 1.0)
+            ),
+            adaptive_control_weight_enabled=bool(_get(meta, "adaptive_control_weight_enabled", False)),
             control_token_ids=tuple(
                 dict.fromkeys(
                     int(token_id) for token_id in _get(meta, "control_token_ids", ())

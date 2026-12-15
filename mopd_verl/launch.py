@@ -328,6 +328,18 @@ def _audit_overrides(config: MOPDConfig) -> list[str]:
         f"+mopd_audit.answer_state_stop_token_id={audit.answer_state_stop_token_id}",
         f"+mopd_audit.answer_state_reward_workers={audit.answer_state_reward_workers}",
         f"+mopd_audit.answer_state_batch_timeout_seconds={audit.answer_state_batch_timeout_seconds}",
+        f"+mopd_audit.brake_window_enabled={str(audit.brake_window_enabled).lower()}",
+        "+mopd_audit.domain_brake_window_anchor_token_ids="
+        f"{_hydra_int_list_dict(audit.domain_brake_window_anchor_token_ids)}",
+        f"+mopd_audit.brake_window_length={audit.brake_window_length}",
+        "+mopd_audit.brake_window_weight="
+        f"{audit.brake_window_weight if audit.brake_window_weight is not None else audit.control_token_loss_weight}",
+        f"+mopd_audit.brake_window_prose_only={str(audit.brake_window_prose_only).lower()}",
+        f"+mopd_audit.brake_window_fence_token_ids={_hydra_int_list(audit.brake_window_fence_token_ids)}",
+        f"+mopd_audit.adaptive_control_weight_enabled={str(audit.adaptive_control_weight_enabled).lower()}",
+        f"+mopd_audit.adaptive_control_weight_min={audit.adaptive_control_weight_min}",
+        f"+mopd_audit.adaptive_control_weight_max={audit.adaptive_control_weight_max}",
+        f"+mopd_audit.brake_monitor_enabled={str(audit.brake_monitor_enabled).lower()}",
         "+mopd_audit.control_token_ids=" f"{_hydra_int_list(audit.control_token_ids)}",
         "+mopd_audit.domain_control_token_ids="
         f"{_hydra_int_list_dict(audit.domain_control_token_ids)}",

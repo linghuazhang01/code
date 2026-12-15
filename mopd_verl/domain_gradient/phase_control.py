@@ -181,11 +181,17 @@ def phase_token_weights(
     normalize_per_domain: bool,
     other_weight: float = 1.0,
     demote_mask: torch.Tensor | None = None,
+    row_control_weight: torch.Tensor | None = None,
+    window_mask: torch.Tensor | None = None,
+    window_weight: float = 1.0,
+    row_window_weight: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Build fixed domain-token or phase-shifted marker/span weights.
 
     Non-target valid positions get ``other_weight`` (1.0 = standard). Positions in ``demote_mask``
     (answer-state rules A/B, see answer_state.py) also get ``other_weight``; normalisation follows.
+    Brake window / adaptive weight (brake_window.py): ``row_control_weight`` replaces ``control_weight`` per row (M3);
+    non-pool positions in ``window_mask`` get ``window_weight`` or ``row_window_weight`` (M2). Normalisation follows.
     """
 
     marker_mask, _ = domain_control_masks(
@@ -221,7 +227,22 @@ def phase_token_weights(
             )
         targeting = targeting * (~demote_mask.bool()).to(targeting.dtype)
 
-    weights = float(other_weight) + (float(control_weight) - float(other_weight)) * targeting
+    if row_control_weight is None and window_mask is None:
+        weights = float(other_weight) + (float(control_weight) - float(other_weight)) * targeting
+    else:
+        from mopd_verl.domain_gradient.brake_window import apply_window_and_adaptive
+
+        weights = apply_window_and_adaptive(
+            torch.zeros_like(targeting),
+            targeting,
+            response_mask,
+            other_weight=other_weight,
+            control_weight=control_weight,
+            row_control_weight=row_control_weight,
+            window=window_mask,
+            window_weight=window_weight,
+            row_window_weight=row_window_weight,
+        )
     if not normalize_per_domain:
         return weights
 

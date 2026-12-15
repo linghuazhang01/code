@@ -792,6 +792,9 @@ class DataParallelPPOActor(BasePPOActor):
             "mopd_structure_position_mask",
             "mopd_control_position_mask",
             "mopd_answer_state_direction",
+            "mopd_brake_window_mask",
+            "mopd_adaptive_control_weight",
+            "mopd_adaptive_window_weight",
             *PRECOMPUTED_KEYS,
         ):
             append_batch_key(key)

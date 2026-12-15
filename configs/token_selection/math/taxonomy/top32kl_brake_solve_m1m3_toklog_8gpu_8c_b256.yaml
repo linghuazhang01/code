@@ -1,0 +1,28 @@
+# Qwen3-1.7B math-only Top-32 RKL OPD, 推理阻力 ∪ 解题结构 ×4 (M1, mean one), plus M3: pool weight = clip(mean(-A|pool) / mean(-A|other), 1, 4) per domain and step.
+# M4 brake monitor on (metrics brake_monitor/*, <audit>/brake_monitor.jsonl). Anchors = full 推理阻力 (65 IDs).
+# Identical to top32kl_brake_solve_fixed4_toklog_8gpu_8c_b256.yaml except the fields below and the run names. 8 colocated GPUs, batch 256, seed 42, 60 steps.
+# Logic: mopd_verl/domain_gradient/brake_window.py; analysis/brake-neighborhood-20261215/README.md.
+# Written by scripts/build_brake_window_configs.py; do not edit by hand.
+extends: top32kl_brake_solve_fixed4_toklog_8gpu_8c_b256.yaml
+runtime:
+  wandb_run_id: q1p7b-math-top32kl-bs100-m1m3-8g8c-b256-s42
+  wandb_resume: never
+audit:
+  brake_monitor_enabled: true
+  domain_brake_window_anchor_token_ids:
+    math: [30, 537, 714, 830, 902, 1035, 1128, 1231, 1246, 1273, 1410, 1513, 1549, 1744, 1779, 1866, 1921, 1939, 1988,
+      1990, 2058, 2152, 2160, 2308, 2578, 2623, 2697, 2704, 2753, 2806, 3171, 3498, 3520, 3555, 3783, 3838, 3872,
+      3973, 3983, 4157, 4354, 4363, 4396, 4518, 4969, 4977, 5485, 6713, 6788, 7196, 8088, 8365, 9454, 9834, 11209,
+      11997, 13824, 14190, 14312, 15516, 16585, 19091, 49759, 52592, 92014]
+  brake_window_enabled: false
+  adaptive_control_weight_enabled: true
+  adaptive_control_weight_min: 1.0
+  adaptive_control_weight_max: 4.0
+  output_dir: audit/q1p7b-math-top32kl-bs100-m1m3-8g8c-b256-s42
+paper_eval:
+  output_dir: eval_outputs/paper_suite/q1p7b-math-top32kl-bs100-m1m3-8g8c-b256-s42
+huggingface_checkpoint:
+  path_prefix: checkpoints/math/q1p7b-math-top32kl-bs100-m1m3-8g8c-b256-s42
+trainer:
+  experiment_name: q1p7b-math-top32kl-bs100-m1m3-8g8c-b256-s42
+  default_local_dir: checkpoints/MOPD/q1p7b-math-top32kl-bs100-m1m3-8g8c-b256-s42

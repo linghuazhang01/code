@@ -2430,6 +2430,27 @@ class RayPPOTrainer:
                             )
                             for key, tensor in precomputed_baseline.items():
                                 batch.batch[key] = tensor
+                        from mopd_verl.domain_gradient.brake_window import (
+                            any_enabled as brake_window_any_enabled,
+                            attach_brake_window,
+                        )
+
+                        if brake_window_any_enabled(audit_config):
+                            # Brake window (M2) mask, adaptive control weight (M3) and brake monitor (M4) from the
+                            # whole batch, after ref/old log-probs and DP balancing, so all ranks use the same values.
+                            with marked_timer("brake_window", timing_raw, color="cyan"):
+                                metrics.update(
+                                    attach_brake_window(
+                                        batch,
+                                        audit_config,
+                                        self.global_steps,
+                                        output_dir=(
+                                            self.mopd_audit_logger.output_dir
+                                            if self.mopd_audit_logger.enabled
+                                            else None
+                                        ),
+                                    )
+                                )
                         # update actor
                         with marked_timer("update_actor", timing_raw, color="red"):
                             if self.domain_budget_controller.enabled:
