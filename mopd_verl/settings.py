@@ -355,6 +355,18 @@ class AuditConfig:
     adaptive_control_weight_max: float = 4.0
     # M4: brake rate, A and entropies around the brake (anchor) tokens per step -> metrics + <audit>/brake_monitor.jsonl.
     brake_monitor_enabled: bool = False
+    # Paper method and its same-count ablations (mopd_verl/domain_gradient/gated_window.py, 2026-12-23): two-sided window
+    # of gated_window_radius around every anchor (brake) token, positions with student entropy >= tau x step mean get
+    # gated_window_weight, all weights mean one per domain over the whole step.
+    # gated_window_selection: gate | global_topk | push_topk | window_random (the last three use the rule's own K).
+    gated_window_enabled: bool = False
+    gated_window_selection: str = "gate"
+    domain_gated_window_anchor_token_ids: dict[str, list[int]] = field(default_factory=dict)
+    domain_gated_window_push_token_ids: dict[str, list[int]] = field(default_factory=dict)
+    domain_gated_window_tau: dict[str, float] = field(default_factory=dict)
+    gated_window_radius: int = 8
+    gated_window_weight: float = 2.0
+    gated_window_random_seed: int = 42
     control_token_ids: list[int] = field(default_factory=list)
     domain_control_token_ids: dict[str, list[int]] = field(default_factory=dict)
     control_token_candidate_ids: list[int] = field(default_factory=list)
@@ -1271,6 +1283,11 @@ def load_config(path: str | Path) -> MOPDConfig:
             raise ValueError("control_token_loss_weight and control_token_other_weight cannot both be 0.")
     _validate_answer_state(audit)
     _validate_brake_window(audit)
+    from mopd_verl.domain_gradient.gated_window import validate_gated_window
+
+    validate_gated_window(audit, actor, step_batch_size=data.train_batch_size * rollout.n)
+    if audit.gated_window_enabled and domain_budgeting.enabled:
+        raise ValueError("Gated window weighting cannot be combined with domain budgeting.")
     if (
         audit.control_token_loss_weighting_enabled
         and not audit.control_token_ids

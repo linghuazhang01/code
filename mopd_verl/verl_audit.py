@@ -1033,6 +1033,7 @@ class MOPDAuditLogger:
         self.control_token_loss_weight = float(
             _cfg_get(audit_config, "control_token_loss_weight", 1.0)
         )
+        self.gated_window_enabled = bool(_cfg_get(audit_config, "gated_window_enabled", False))
         self.control_token_other_weight = float(
             _cfg_get(audit_config, "control_token_other_weight", 1.0)
         )
@@ -1681,6 +1682,8 @@ class MOPDAuditLogger:
             path = "online_next_step"
         elif self.control_token_loss_weighting_enabled:
             path = "fixed_token_ids"
+        elif self.gated_window_enabled:
+            path = "gated_window"
         else:
             path = "unweighted"
         return (
@@ -1766,6 +1769,7 @@ class MOPDAuditLogger:
             or self.dynamic_domain_loss_weighting_enabled
             or self.control_token_loss_weighting_enabled
             or self.all_domain_shared_token_loss_weighting_enabled
+            or self.gated_window_enabled
         )
 
     def should_compute_domain_gradient(self, step: int) -> bool:
@@ -2034,6 +2038,7 @@ class MOPDAuditLogger:
                 ),
                 "control_token_loss_weight": self.control_token_loss_weight,
                 "control_token_other_weight": self.control_token_other_weight,
+                "gated_window_enabled": self.gated_window_enabled and mode == "train",
                 "token_taxonomy_version": self.token_taxonomy_version,
                 "token_taxonomy_artifact_sha256": (
                     self.token_taxonomy_artifact_sha256

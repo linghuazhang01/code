@@ -238,6 +238,8 @@ class DomainGradientConfig:
     brake_window_enabled: bool = False
     brake_window_weight: float = 1.0
     adaptive_control_weight_enabled: bool = False
+    # Gated window (gated_window.py): the driver attaches the final per-position weights, the actor applies them as they are.
+    gated_window_enabled: bool = False
     token_taxonomy_version: str = "legacy"
     token_taxonomy_artifact_sha256: str = ""
     structure_token_loss_weighting_enabled: bool = False
@@ -517,6 +519,7 @@ class DomainGradientConfig:
                 else _get(meta, "control_token_loss_weight", 1.0)
             ),
             adaptive_control_weight_enabled=bool(_get(meta, "adaptive_control_weight_enabled", False)),
+            gated_window_enabled=bool(_get(meta, "gated_window_enabled", False)),
             control_token_ids=tuple(
                 dict.fromkeys(
                     int(token_id) for token_id in _get(meta, "control_token_ids", ())

@@ -340,6 +340,16 @@ def _audit_overrides(config: MOPDConfig) -> list[str]:
         f"+mopd_audit.adaptive_control_weight_min={audit.adaptive_control_weight_min}",
         f"+mopd_audit.adaptive_control_weight_max={audit.adaptive_control_weight_max}",
         f"+mopd_audit.brake_monitor_enabled={str(audit.brake_monitor_enabled).lower()}",
+        f"+mopd_audit.gated_window_enabled={str(audit.gated_window_enabled).lower()}",
+        f"+mopd_audit.gated_window_selection={audit.gated_window_selection}",
+        "+mopd_audit.domain_gated_window_anchor_token_ids="
+        f"{_hydra_int_list_dict(audit.domain_gated_window_anchor_token_ids)}",
+        "+mopd_audit.domain_gated_window_push_token_ids="
+        f"{_hydra_int_list_dict(audit.domain_gated_window_push_token_ids)}",
+        f"+mopd_audit.domain_gated_window_tau={_hydra_float_dict(audit.domain_gated_window_tau)}",
+        f"+mopd_audit.gated_window_radius={audit.gated_window_radius}",
+        f"+mopd_audit.gated_window_weight={audit.gated_window_weight}",
+        f"+mopd_audit.gated_window_random_seed={audit.gated_window_random_seed}",
         "+mopd_audit.control_token_ids=" f"{_hydra_int_list(audit.control_token_ids)}",
         "+mopd_audit.domain_control_token_ids="
         f"{_hydra_int_list_dict(audit.domain_control_token_ids)}",

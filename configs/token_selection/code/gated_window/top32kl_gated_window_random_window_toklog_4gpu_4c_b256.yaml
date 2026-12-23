@@ -1,0 +1,18 @@
+# Paper row: Random in window. Qwen3-1.7B code-only. Only change against top32kl_gated_window_ours_toklog_4gpu_4c_b256.yaml:
+# K uniformly random positions inside the brake windows; no entropy gate.
+# K = the number of positions the full rule selects on this run's own rollouts at that step.
+# Written by scripts/build_gated_window_ablation_configs.py; do not edit by hand.
+extends: top32kl_gated_window_ours_toklog_4gpu_4c_b256.yaml
+runtime:
+  wandb_run_id: q1p7b-code-top32kl-gw-randomwindow-4g4c-b256-s42
+  wandb_resume: never
+audit:
+  gated_window_selection: window_random
+  output_dir: audit/q1p7b-code-top32kl-gw-randomwindow-4g4c-b256-s42
+paper_eval:
+  output_dir: eval_outputs/paper_suite/q1p7b-code-top32kl-gw-randomwindow-4g4c-b256-s42
+huggingface_checkpoint:
+  path_prefix: checkpoints/code/q1p7b-code-top32kl-gw-randomwindow-4g4c-b256-s42
+trainer:
+  experiment_name: q1p7b-code-top32kl-gw-randomwindow-4g4c-b256-s42
+  default_local_dir: checkpoints/MOPD/q1p7b-code-top32kl-gw-randomwindow-4g4c-b256-s42

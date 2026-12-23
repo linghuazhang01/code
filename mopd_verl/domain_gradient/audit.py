@@ -597,6 +597,7 @@ class DomainGradientAudit:
             self.config.dynamic_weighting_enabled
             or self.config.control_token_weighting_enabled
             or self.config.all_domain_shared_token_weighting_enabled
+            or self.config.gated_window_enabled
         )
 
     @property
@@ -672,6 +673,12 @@ class DomainGradientAudit:
         micro_batch: Any,
     ) -> torch.Tensor | None:
         """Return current domain and token production gradient multipliers."""
+
+        from mopd_verl.domain_gradient.gated_window import weights_from_batch
+
+        gated_weights = weights_from_batch(micro_batch.batch, self.config.gated_window_enabled)
+        if gated_weights is not None:
+            return gated_weights.float()
 
         if uses_current_step_selection(self.config):
             from mopd_verl.domain_gradient.occurrence import occurrence_mask

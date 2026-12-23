@@ -2451,6 +2451,26 @@ class RayPPOTrainer:
                                         ),
                                     )
                                 )
+                        from mopd_verl.domain_gradient.gated_window import (
+                            attach_gated_window,
+                            enabled as gated_window_enabled,
+                        )
+
+                        if gated_window_enabled(audit_config):
+                            # Final per-position weights from the whole step (gated_window.py), after DP balancing.
+                            with marked_timer("gated_window", timing_raw, color="cyan"):
+                                metrics.update(
+                                    attach_gated_window(
+                                        batch,
+                                        audit_config,
+                                        self.global_steps,
+                                        output_dir=(
+                                            self.mopd_audit_logger.output_dir
+                                            if self.mopd_audit_logger.enabled
+                                            else None
+                                        ),
+                                    )
+                                )
                         # update actor
                         with marked_timer("update_actor", timing_raw, color="red"):
                             if self.domain_budget_controller.enabled:

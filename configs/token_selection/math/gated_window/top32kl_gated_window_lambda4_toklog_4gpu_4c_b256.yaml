@@ -1,0 +1,17 @@
+# Paper row: lambda = 4. Qwen3-1.7B math-only. Only change against top32kl_gated_window_ours_toklog_4gpu_4c_b256.yaml:
+# weight 4 on selected positions.
+# Written by scripts/build_gated_window_ablation_configs.py; do not edit by hand.
+extends: top32kl_gated_window_ours_toklog_4gpu_4c_b256.yaml
+runtime:
+  wandb_run_id: q1p7b-math-top32kl-gw-lambda4-4g4c-b256-s42
+  wandb_resume: never
+audit:
+  gated_window_weight: 4.0
+  output_dir: audit/q1p7b-math-top32kl-gw-lambda4-4g4c-b256-s42
+paper_eval:
+  output_dir: eval_outputs/paper_suite/q1p7b-math-top32kl-gw-lambda4-4g4c-b256-s42
+huggingface_checkpoint:
+  path_prefix: checkpoints/math/q1p7b-math-top32kl-gw-lambda4-4g4c-b256-s42
+trainer:
+  experiment_name: q1p7b-math-top32kl-gw-lambda4-4g4c-b256-s42
+  default_local_dir: checkpoints/MOPD/q1p7b-math-top32kl-gw-lambda4-4g4c-b256-s42

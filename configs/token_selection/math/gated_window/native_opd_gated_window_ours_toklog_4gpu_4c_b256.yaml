@@ -1,0 +1,28 @@
+# Paper row: Sampled-token. Qwen3-1.7B math-only, sampled-token objective, 4 colocated GPUs, batch 256, seed 42, 60 steps.
+# Selected: |t-b| <= 8 around any brake token b and H_t >= 2.5 x step mean; weight 2, mean one
+# over the step. Equal-weight reference on the same topology: native_opd_toklog_4gpu_4c_b256.yaml.
+# Written by scripts/build_gated_window_ablation_configs.py; do not edit by hand.
+extends: ../taxonomy/native_opd_toklog_4gpu_4c_b256.yaml
+runtime:
+  wandb_run_id: q1p7b-math-nativeopd-gw-ours-4g4c-b256-s42
+  wandb_resume: never
+audit:
+  gated_window_enabled: true
+  gated_window_selection: gate
+  domain_gated_window_anchor_token_ids:
+    math: [30, 537, 714, 830, 902, 1035, 1128, 1231, 1246, 1273, 1410, 1513, 1549, 1744, 1779, 1866, 1921, 1939, 1988,
+      1990, 2058, 2152, 2160, 2308, 2578, 2623, 2697, 2704, 2753, 2806, 3171, 3498, 3520, 3555, 3783, 3838, 3872,
+      3973, 3983, 4157, 4354, 4363, 4396, 4518, 4969, 4977, 5485, 6713, 6788, 7196, 8088, 8365, 9454, 9834, 11209,
+      11997, 13824, 14190, 14312, 15516, 16585, 19091, 49759, 52592, 92014]
+  domain_gated_window_tau:
+    math: 2.5
+  gated_window_radius: 8
+  gated_window_weight: 2.0
+  output_dir: audit/q1p7b-math-nativeopd-gw-ours-4g4c-b256-s42
+paper_eval:
+  output_dir: eval_outputs/paper_suite/q1p7b-math-nativeopd-gw-ours-4g4c-b256-s42
+huggingface_checkpoint:
+  path_prefix: checkpoints/math/q1p7b-math-nativeopd-gw-ours-4g4c-b256-s42
+trainer:
+  experiment_name: q1p7b-math-nativeopd-gw-ours-4g4c-b256-s42
+  default_local_dir: checkpoints/MOPD/q1p7b-math-nativeopd-gw-ours-4g4c-b256-s42

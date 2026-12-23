@@ -1,0 +1,18 @@
+# Paper row: tau_d - 0.5. Qwen3-1.7B code-only. Only change against top32kl_gated_window_ours_toklog_4gpu_4c_b256.yaml:
+# threshold multiplier 0.5 lower.
+# Written by scripts/build_gated_window_ablation_configs.py; do not edit by hand.
+extends: top32kl_gated_window_ours_toklog_4gpu_4c_b256.yaml
+runtime:
+  wandb_run_id: q1p7b-code-top32kl-gw-taulow-4g4c-b256-s42
+  wandb_resume: never
+audit:
+  domain_gated_window_tau:
+    code: 1.5
+  output_dir: audit/q1p7b-code-top32kl-gw-taulow-4g4c-b256-s42
+paper_eval:
+  output_dir: eval_outputs/paper_suite/q1p7b-code-top32kl-gw-taulow-4g4c-b256-s42
+huggingface_checkpoint:
+  path_prefix: checkpoints/code/q1p7b-code-top32kl-gw-taulow-4g4c-b256-s42
+trainer:
+  experiment_name: q1p7b-code-top32kl-gw-taulow-4g4c-b256-s42
+  default_local_dir: checkpoints/MOPD/q1p7b-code-top32kl-gw-taulow-4g4c-b256-s42
