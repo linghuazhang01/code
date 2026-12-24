@@ -355,12 +355,14 @@ class AuditConfig:
     adaptive_control_weight_max: float = 4.0
     # M4: brake rate, A and entropies around the brake (anchor) tokens per step -> metrics + <audit>/brake_monitor.jsonl.
     brake_monitor_enabled: bool = False
-    # Paper method and its same-count ablations (mopd_verl/domain_gradient/gated_window.py, 2026-12-23): two-sided window
+    # Paper method and its same-count ablations (mopd_verl/domain_gradient/gated_window.py, 2026-12-23): window
     # of gated_window_radius around every anchor (brake) token, positions with student entropy >= tau x step mean get
     # gated_window_weight, all weights mean one per domain over the whole step.
     # gated_window_selection: gate | global_topk | push_topk | window_random (the last three use the rule's own K).
     gated_window_enabled: bool = False
     gated_window_selection: str = "gate"
+    # both: |t-b| <= radius (the paper rule); after: 0 <= t-b <= radius; before: -radius <= t-b <= 0. Anchor included.
+    gated_window_side: str = "both"
     domain_gated_window_anchor_token_ids: dict[str, list[int]] = field(default_factory=dict)
     domain_gated_window_push_token_ids: dict[str, list[int]] = field(default_factory=dict)
     domain_gated_window_tau: dict[str, float] = field(default_factory=dict)

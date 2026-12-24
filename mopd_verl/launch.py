@@ -342,6 +342,7 @@ def _audit_overrides(config: MOPDConfig) -> list[str]:
         f"+mopd_audit.brake_monitor_enabled={str(audit.brake_monitor_enabled).lower()}",
         f"+mopd_audit.gated_window_enabled={str(audit.gated_window_enabled).lower()}",
         f"+mopd_audit.gated_window_selection={audit.gated_window_selection}",
+        f"+mopd_audit.gated_window_side={audit.gated_window_side}",
         "+mopd_audit.domain_gated_window_anchor_token_ids="
         f"{_hydra_int_list_dict(audit.domain_gated_window_anchor_token_ids)}",
         "+mopd_audit.domain_gated_window_push_token_ids="

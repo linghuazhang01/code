@@ -15,10 +15,11 @@ import yaml
 
 from mopd_verl.domain_gradient.gated_window import (
     SELECTIONS,
+    SIDES,
     WEIGHT_KEY,
     attach_gated_window,
     select_positions,
-    two_sided_window,
+    anchor_window,
     validate_gated_window,
 )
 from mopd_verl.settings import load_config
@@ -51,23 +52,61 @@ def _data(rows: int = 6, cols: int = 80, seed: int = 0):
     return ids, valid, entropy
 
 
-def _brute_window(ids, valid, anchor, radius):
+def _brute_window(ids, valid, anchor, radius, side="both"):
     out = np.zeros(valid.shape, bool)
     for i in range(ids.shape[0]):
         for t in range(ids.shape[1]):
             if valid[i, t]:
                 out[i, t] = any(
                     valid[i, b] and int(ids[i, b]) == anchor
-                    for b in range(max(0, t - radius), min(ids.shape[1], t + radius + 1))
+                    for b in range(
+                        t if side == "before" else max(0, t - radius),
+                        t + 1 if side == "after" else min(ids.shape[1], t + radius + 1),
+                    )
                 )
     return out
 
 
+@pytest.mark.parametrize("side", SIDES)
 @pytest.mark.parametrize("radius", [0, 4, 8, 16, 200])
-def test_window_matches_brute_force(radius: int) -> None:
+def test_window_matches_brute_force(radius: int, side: str) -> None:
     ids, valid, _ = _data()
-    got = two_sided_window(ids == BRAKE, valid, radius).numpy()
-    np.testing.assert_array_equal(got, _brute_window(ids, valid, BRAKE, radius))
+    got = anchor_window(ids == BRAKE, valid, radius, side).numpy()
+    np.testing.assert_array_equal(got, _brute_window(ids, valid, BRAKE, radius, side))
+
+
+def test_sides_point_the_right_way_and_together_make_the_two_sided_window() -> None:
+    ids, valid = torch.full((1, 30), X), torch.ones((1, 30), dtype=torch.bool)
+    ids[0, 12] = BRAKE
+    where = lambda side: torch.nonzero(anchor_window(ids == BRAKE, valid, 8, side)[0]).flatten().tolist()
+    assert where("after") == list(range(12, 21)) and where("before") == list(range(4, 13))
+    assert where("both") == list(range(4, 21))
+    ids, valid, _ = _data()
+    after, before, both = (anchor_window(ids == BRAKE, valid, 8, side) for side in ("after", "before", "both"))
+    assert torch.equal(after | before, both) and torch.equal(both, anchor_window(ids == BRAKE, valid, 8))
+    with pytest.raises(ValueError):
+        anchor_window(ids == BRAKE, valid, 8, "left")
+
+
+@pytest.mark.parametrize("side", ["after", "before"])
+def test_side_reaches_every_selection_through_the_driver(side: str, tmp_path: Path) -> None:
+    for selection in SELECTIONS:
+        batch = _batch()
+        kw = {"domain_gated_window_push_token_ids": {"math": [PUSH]}} if selection == "push_topk" else {}
+        m = attach_gated_window(batch, _cfg(gated_window_selection=selection, gated_window_side=side, **kw), 1, tmp_path)
+        ids, valid, entropy = _data()
+        w = batch.batch[WEIGHT_KEY]
+        chosen = valid & (w > w[valid].min())
+        window = torch.from_numpy(_brute_window(ids, valid, BRAKE, 8, side))
+        rule = window & (entropy >= 1.5 * entropy[valid].mean())
+        assert m["gated_window/k_rule/math"] == int(rule.sum()) > 0
+        if selection == "gate":
+            assert torch.equal(chosen, rule)
+        elif selection != "global_topk":
+            allowed = window if selection == "window_random" else torch.from_numpy(_brute_window(ids, valid, PUSH, 8, side))
+            assert chosen.any() and not (chosen & ~allowed).any()
+    rows = [json.loads(line) for line in (tmp_path / "gated_window.jsonl").read_text().splitlines()]
+    assert [row["side"] for row in rows] == [side] * len(SELECTIONS)
 
 
 def _select(selection: str, **kw):
@@ -229,7 +268,7 @@ def test_weight_key_reaches_the_actor_and_the_trainer_calls_the_driver() -> None
 
 def test_builder_is_up_to_date() -> None:
     files = B.all_files()
-    assert len(files) == 20
+    assert len(files) == 26
     for path, text in files.items():
         assert path.read_text() == text, path
     for folder in B.FOLDERS.values():
@@ -247,6 +286,7 @@ def test_configs_differ_from_their_reference_only_where_the_row_says(domain: str
     ours = load_config(folder / B.file_name("ours"))
     a = ours.audit
     assert (a.gated_window_selection, a.gated_window_radius, a.gated_window_weight) == ("gate", 8, 2.0)
+    assert a.gated_window_side == "both"
     assert a.domain_gated_window_tau == {domain: tau} and list(a.domains) == [domain]
     assert sorted(a.domain_gated_window_anchor_token_ids[domain]) == sorted(record["brake"]["ids"])
     for objective, stem in (("top32kl", "uniform_top32kl"), ("native_opd", "native_opd")):
@@ -267,6 +307,8 @@ def test_configs_differ_from_their_reference_only_where_the_row_says(domain: str
         "r4": dict(gated_window_radius=4), "r16": dict(gated_window_radius=16),
         "tau_low": dict(domain_gated_window_tau={domain: tau - 0.5}),
         "tau_high": dict(domain_gated_window_tau={domain: tau + 0.5}),
+        "after": dict(gated_window_side="after"), "before": dict(gated_window_side="before"),
+        "after_r16": dict(gated_window_side="after", gated_window_radius=16),
         "lambda4": dict(gated_window_weight=4.0),
     }
     assert set(changed) == set(B.VARIANTS)
@@ -285,7 +327,7 @@ def test_validation_rejects_settings_that_would_change_the_rule() -> None:
     cfg = load_config(B.FOLDERS["math"] / B.file_name("ours"))
     a = cfg.audit
     validate_gated_window(a, cfg.actor, step_batch_size=256)
-    for bad in (dict(gated_window_selection="top"), dict(gated_window_radius=-1), dict(gated_window_weight=0.0),
+    for bad in (dict(gated_window_selection="top"), dict(gated_window_side="left"), dict(gated_window_radius=-1), dict(gated_window_weight=0.0),
                 dict(domain_gated_window_tau={}), dict(domain_gated_window_anchor_token_ids={"math": []}),
                 dict(gated_window_selection="push_topk"), dict(domain_gated_window_push_token_ids={"math": [PUSH]}),
                 dict(control_token_loss_weighting_enabled=True), dict(enabled=False), dict(gated_window_enabled=False)):

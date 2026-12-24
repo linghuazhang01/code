@@ -1,0 +1,17 @@
+# Not in the paper: Before only. Qwen3-1.7B code-only. Only change against top32kl_gated_window_ours_toklog_4gpu_4c_b256.yaml:
+# window -8 <= t-b <= 0, the anchor and the positions before it.
+# Written by scripts/build_gated_window_ablation_configs.py; do not edit by hand.
+extends: top32kl_gated_window_ours_toklog_4gpu_4c_b256.yaml
+runtime:
+  wandb_run_id: q1p7b-code-top32kl-gw-before-4g4c-b256-s42
+  wandb_resume: never
+audit:
+  gated_window_side: before
+  output_dir: audit/q1p7b-code-top32kl-gw-before-4g4c-b256-s42
+paper_eval:
+  output_dir: eval_outputs/paper_suite/q1p7b-code-top32kl-gw-before-4g4c-b256-s42
+huggingface_checkpoint:
+  path_prefix: checkpoints/code/q1p7b-code-top32kl-gw-before-4g4c-b256-s42
+trainer:
+  experiment_name: q1p7b-code-top32kl-gw-before-4g4c-b256-s42
+  default_local_dir: checkpoints/MOPD/q1p7b-code-top32kl-gw-before-4g4c-b256-s42

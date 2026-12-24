@@ -3,13 +3,14 @@
 Rule, per domain d and training step, over every valid response position of the whole step (OPD_Paper sections/method.tex):
 1. Anchors: every position whose token ID is in the brake list. Brakes inside code blocks count, and an anchor's own
    entropy does not matter.
-2. Window: |t - b| <= ``gated_window_radius`` in the same response, both sides, anchor included.
+2. Window: |t - b| <= ``gated_window_radius`` in the same response, both sides, anchor included. ``gated_window_side``
+   keeps one side only: ``after`` is 0 <= t - b <= radius, ``before`` is -radius <= t - b <= 0 (2026-12-24).
 3. Gate: student full-vocabulary entropy H_t >= tau_d x mean(H) of the domain in this step.
 4. Weight: selected positions get ``gated_window_weight``, all others 1, then every weight is divided by the domain's mean
    weight over the whole step (mean one).
 
-``gated_window_selection`` names which positions are selected. K is always the number the full rule selects on the same
-rollouts, so the controls spend the same count:
+``gated_window_selection`` names which positions are selected. K is always the number the full rule (with the configured
+side) selects on the same rollouts, so the controls spend the same count; brake and push windows use the same side:
 - ``gate``           the rule above
 - ``global_topk``    the K highest-entropy positions of the domain (no anchor, no window)
 - ``push_topk``      up to K highest-entropy positions inside windows opened at push tokens; the shortfall is logged
@@ -35,6 +36,7 @@ from mopd_verl.domain_gradient.structure_positions import _cfg_get, _domain_labe
 WEIGHT_KEY = "mopd_gated_window_weight"
 METRIC_PREFIX = "gated_window"
 SELECTIONS = ("gate", "global_topk", "push_topk", "window_random")
+SIDES = ("both", "after", "before")
 
 
 def enabled(config: Any) -> bool:
@@ -45,15 +47,19 @@ def _domain_map(value: Any) -> dict[str, Any]:
     return {str(k): v for k, v in value.items()} if hasattr(value, "items") else {}
 
 
-def two_sided_window(anchors: torch.Tensor, valid: torch.Tensor, radius: int) -> torch.Tensor:
-    """Valid positions within ``radius`` of a valid anchor in the same row, anchor included."""
+def anchor_window(anchors: torch.Tensor, valid: torch.Tensor, radius: int, side: str = "both") -> torch.Tensor:
+    """Valid positions within ``radius`` of a valid anchor in the same row, on ``side`` of it, anchor included."""
 
+    if side not in SIDES:
+        raise ValueError(f"gated_window_side must be one of {SIDES}, got {side!r}.")
     valid = valid.bool()
     anchors = anchors.bool() & valid
     out = anchors.clone()
     for d in range(1, min(int(radius), int(anchors.shape[-1]) - 1) + 1):
-        out[..., d:] |= anchors[..., :-d]
-        out[..., :-d] |= anchors[..., d:]
+        if side != "before":
+            out[..., d:] |= anchors[..., :-d]
+        if side != "after":
+            out[..., :-d] |= anchors[..., d:]
     return out & valid
 
 
@@ -84,6 +90,7 @@ def select_positions(
     radius: int,
     tau: float,
     selection: str,
+    side: str = "both",
     generator: torch.Generator | None = None,
 ) -> dict[str, Any]:
     """Selected positions of one domain; ``valid`` holds only that domain's response positions."""
@@ -96,7 +103,7 @@ def select_positions(
 
     def window_of(ids: Sequence[int]) -> tuple[torch.Tensor, torch.Tensor]:
         anchors = torch.isin(token_ids, torch.tensor(tuple(ids), dtype=token_ids.dtype, device=token_ids.device)) & valid
-        return anchors, two_sided_window(anchors, valid, radius)
+        return anchors, anchor_window(anchors, valid, radius, side)
 
     brake, brake_window = window_of(brake_ids)
     rule = brake_window & (entropy >= float(tau) * mean_entropy)
@@ -137,6 +144,7 @@ def attach_gated_window(batch: Any, config: Any, step: int, output_dir: str | Pa
     pushes = _domain_map(_cfg_get(config, "domain_gated_window_push_token_ids", {}))
     taus = _domain_map(_cfg_get(config, "domain_gated_window_tau", {}))
     selection = str(_cfg_get(config, "gated_window_selection", "gate"))
+    side = str(_cfg_get(config, "gated_window_side", "both"))
     radius = int(_cfg_get(config, "gated_window_radius", 8))
     weight = float(_cfg_get(config, "gated_window_weight", 2.0))
     seed = int(_cfg_get(config, "gated_window_random_seed", 42))
@@ -144,7 +152,9 @@ def attach_gated_window(batch: Any, config: Any, step: int, output_dir: str | Pa
 
     weights = torch.zeros(valid.shape, dtype=torch.float32, device=valid.device)
     metrics: dict[str, float] = {}
-    record: dict[str, Any] = {"step": int(step), "selection": selection, "radius": radius, "weight": weight, "domains": {}}
+    record: dict[str, Any] = {
+        "step": int(step), "selection": selection, "side": side, "radius": radius, "weight": weight, "domains": {},
+    }
     for index, domain in enumerate(sorted(set(labels))):
         if domain not in brakes or domain not in taus:
             raise ValueError(f"Gated window weighting has no anchor IDs or tau for domain {domain!r}.")
@@ -156,7 +166,7 @@ def attach_gated_window(batch: Any, config: Any, step: int, output_dir: str | Pa
         generator = torch.Generator().manual_seed(seed * 1_000_003 + int(step) * 101 + index)
         out = select_positions(
             token_ids, rmask, entropy, brake_ids=brakes[domain], push_ids=pushes.get(domain, ()), radius=radius,
-            tau=float(taus[domain]), selection=selection, generator=generator,
+            tau=float(taus[domain]), selection=selection, side=side, generator=generator,
         )
         selected = out["selected"]
         count = int(selected.sum())
@@ -228,6 +238,8 @@ def validate_gated_window(audit: Any, actor: Any = None, *, step_batch_size: int
         raise ValueError("gated_window_enabled needs audit.enabled: the switch reaches the actor through the audit metadata.")
     if audit.gated_window_selection not in SELECTIONS:
         raise ValueError(f"audit.gated_window_selection must be one of {SELECTIONS}.")
+    if audit.gated_window_side not in SIDES:
+        raise ValueError(f"audit.gated_window_side must be one of {SIDES}.")
     if isinstance(audit.gated_window_radius, bool) or int(audit.gated_window_radius) != audit.gated_window_radius or audit.gated_window_radius < 0:
         raise ValueError("audit.gated_window_radius must be a non-negative integer.")
     if not (math.isfinite(audit.gated_window_weight) and audit.gated_window_weight > 0):
