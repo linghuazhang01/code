@@ -10,8 +10,8 @@ The equal-weight rows need no new file:
   Equal weights, lambda = 1        uniform_top32kl_toklog_4gpu_4c_b256.yaml
   Sampled-token, equal weights     native_opd_toklog_4gpu_4c_b256.yaml
 
-One-sided windows (tags after, before, after_r16) were added on 2026-12-24 and are not rows of the paper; replay behind
-them: analysis/gated-window-side-20261224/.
+Added on 2026-12-24 and not rows of the paper (NOT_IN_PAPER): one-sided windows (after, before, after_r16; replay in
+analysis/gated-window-side-20261224/) and r4_lambda4.
 
 Usage: python scripts/build_gated_window_ablation_configs.py
 """
@@ -50,7 +50,11 @@ VARIANTS: dict[str, tuple[str, str, dict[str, object]]] = {
     "after_r16": ("After only, r = 16", "window 0 <= t-b <= 16, one-sided and as wide (17 positions) as the two-sided r = 8",
                   {"gated_window_side": "after", "gated_window_radius": 16}),
     "lambda4": ("lambda = 4", "weight 4 on selected positions", {"gated_window_weight": 4.0}),
+    "r4_lambda4": ("r = 4, lambda = 4", "window radius 4 and weight 4 on selected positions",
+                   {"gated_window_radius": 4, "gated_window_weight": 4.0}),
 }
+
+NOT_IN_PAPER = {"after", "before", "after_r16", "r4_lambda4"}
 
 
 def class_ids(domain: str, name: str) -> list[int]:
@@ -137,7 +141,7 @@ def render_variant(domain: str, tag: str) -> str:
             audit.append(f"  {key}: {value}")
     if tag == "push_anchor":
         audit += ["  domain_gated_window_push_token_ids:", f"    {domain}: [{wrap(class_ids(domain, 'push'))}]"]
-    label = "Not in the paper" if "gated_window_side" in fields else "Paper row"
+    label = "Not in the paper" if tag in NOT_IN_PAPER else "Paper row"
     note = [f"{label}: {row}. Qwen3-1.7B {domain}-only. Only change against {file_name(OURS)}:", f"{change}."]
     if fields.get("gated_window_selection"):
         note.append("K = the number of positions the full rule selects on this run's own rollouts at that step.")

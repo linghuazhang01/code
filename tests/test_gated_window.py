@@ -268,7 +268,7 @@ def test_weight_key_reaches_the_actor_and_the_trainer_calls_the_driver() -> None
 
 def test_builder_is_up_to_date() -> None:
     files = B.all_files()
-    assert len(files) == 26
+    assert len(files) == 28
     for path, text in files.items():
         assert path.read_text() == text, path
     for folder in B.FOLDERS.values():
@@ -310,6 +310,7 @@ def test_configs_differ_from_their_reference_only_where_the_row_says(domain: str
         "after": dict(gated_window_side="after"), "before": dict(gated_window_side="before"),
         "after_r16": dict(gated_window_side="after", gated_window_radius=16),
         "lambda4": dict(gated_window_weight=4.0),
+        "r4_lambda4": dict(gated_window_radius=4, gated_window_weight=4.0),
     }
     assert set(changed) == set(B.VARIANTS)
     names = set()
