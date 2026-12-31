@@ -1,6 +1,6 @@
 """Write the method and ablation configs of the brake-window + entropy-gate rule: Qwen3-1.7B, Math-only and Code-only,
-4 colocated GPUs, batch 256, seed 42, 60 steps (2026-12-23); the method also for Qwen3-4B, Math-only and Code-only
-(2026-12-31).
+4 colocated GPUs, batch 256, seed 42, 60 steps (2026-12-23); the method and Global entropy also for Qwen3-4B, Math-only
+and Code-only (2026-12-31).
 
 Rows follow OPD_Paper sections/ablation.tex. Logic: mopd_verl/domain_gradient/gated_window.py. ``ours`` extends the
 same-topology equal-weight Top-32 run; every other Top-32 variant extends ``ours`` and restates only what it changes, so
@@ -31,6 +31,7 @@ FOLDERS = {
 PARENTS = {"math": "../taxonomy", "code": ".."}
 FOLDERS_4B = {domain: ROOT / f"configs/qwen4b_suite/{domain}/gated_window" for domain in FOLDERS}
 PARENT_4B = "opd_toklog_4gpu_4c.yaml"
+VARIANTS_4B = ("global_entropy",)
 TAU = {"math": 2.5, "code": 2.0}
 RADIUS, WEIGHT = 8, 2.0
 OURS = "ours"
@@ -148,7 +149,7 @@ def render_method_4b(domain: str) -> str:
     )
 
 
-def render_variant(domain: str, tag: str) -> str:
+def render_variant(domain: str, tag: str, model: str = "q1p7b") -> str:
     row, change, fields = VARIANTS[tag]
     audit: list[str] = []
     for key, value in fields.items():
@@ -159,10 +160,11 @@ def render_variant(domain: str, tag: str) -> str:
     if tag == "push_anchor":
         audit += ["  domain_gated_window_push_token_ids:", f"    {domain}: [{wrap(class_ids(domain, 'push'))}]"]
     label = "Not in the paper" if tag in NOT_IN_PAPER else "Paper row"
-    note = [f"{label}: {row}. Qwen3-1.7B {domain}-only. Extends {file_name(OURS)}.", f"{change}."]
+    student, hf_dir = {"q1p7b": ("Qwen3-1.7B", domain), "q4b": ("Qwen3-4B", f"qwen4b/{domain}")}[model]
+    note = [f"{label}: {row}. {student} {domain}-only. Extends {file_name(OURS)}.", f"{change}."]
     if fields.get("gated_window_selection"):
         note.append("K = the number of positions the full rule selects on this run's own rollouts at that step.")
-    return assemble(note, file_name(OURS), domain, run_name(domain, tag), audit)
+    return assemble(note, file_name(OURS), hf_dir, run_name(domain, tag, model=model), audit)
 
 
 def all_files() -> dict[Path, str]:
@@ -174,6 +176,8 @@ def all_files() -> dict[Path, str]:
             out[folder / file_name(tag)] = render_variant(domain, tag)
     for domain, folder in FOLDERS_4B.items():
         out[folder / file_name(OURS)] = render_method_4b(domain)
+        for tag in VARIANTS_4B:
+            out[folder / file_name(tag)] = render_variant(domain, tag, "q4b")
     return out
 
 

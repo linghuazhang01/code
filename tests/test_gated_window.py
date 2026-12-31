@@ -238,7 +238,7 @@ def _runtime_config(cfg) -> dict:
 @pytest.mark.parametrize(
     "folders,objective,tag",
     [(B.FOLDERS, "top32kl", "ours"), (B.FOLDERS, "native_opd", "ours"), *((B.FOLDERS, "top32kl", t) for t in B.VARIANTS),
-     (B.FOLDERS_4B, "top32kl", "ours")],
+     (B.FOLDERS_4B, "top32kl", "ours"), *((B.FOLDERS_4B, "top32kl", t) for t in B.VARIANTS_4B)],
     ids=lambda v: v if isinstance(v, str) else ("4b" if v is B.FOLDERS_4B else "1p7b"),
 )
 def test_every_config_changes_the_actor_weights(tmp_path: Path, domain: str, folders: dict, objective: str, tag: str) -> None:
@@ -290,7 +290,7 @@ def test_weight_key_reaches_the_actor_and_the_trainer_calls_the_driver() -> None
 
 def test_builder_is_up_to_date() -> None:
     files = B.all_files()
-    assert len(files) == 30
+    assert len(files) == 32
     for path, text in files.items():
         assert path.read_text() == text, path
     for folder in (*B.FOLDERS.values(), *B.FOLDERS_4B.values()):
@@ -365,6 +365,20 @@ def test_4b_method_is_the_1p7b_method_on_the_4b_equal_weight_reference(domain: s
     assert run.trainer.save_freq == 1 and run.trainer.total_training_steps == 60
     assert run.rollout.gpu_memory_utilization == 0.6 and run.worker_placement.separate_ref_policy is False
     name = f"q4b-{domain}-top32kl-gw-fwd-ours-4g4c-b256-s42"
+    assert name == run.runtime.wandb_run_id == run.trainer.experiment_name == run.audit.output_dir.split("/")[-1]
+    assert run.huggingface_checkpoint.path_prefix == f"checkpoints/qwen4b/{domain}/{name}"
+
+
+@pytest.mark.parametrize("domain", ["math", "code"])
+def test_4b_global_entropy_changes_only_the_selection_and_matches_1p7b(domain: str) -> None:
+    ours, run = (load_config(B.FOLDERS_4B[domain] / B.file_name(tag)) for tag in ("ours", "global_entropy"))
+    small = load_config(B.FOLDERS[domain] / B.file_name("global_entropy"))
+    assert replace(run.audit, **NAMES) == replace(ours.audit, **NAMES, gated_window_selection="global_topk")
+    for part in ("actor", "rollout", "data", "model", "worker_placement"):
+        assert getattr(run, part) == getattr(ours, part), part
+    keys = [k for k in vars(run.audit) if "gated_window" in k]
+    assert {k: getattr(run.audit, k) for k in keys} == {k: getattr(small.audit, k) for k in keys}
+    name = f"q4b-{domain}-top32kl-gw-fwd-globalentropy-4g4c-b256-s42"
     assert name == run.runtime.wandb_run_id == run.trainer.experiment_name == run.audit.output_dir.split("/")[-1]
     assert run.huggingface_checkpoint.path_prefix == f"checkpoints/qwen4b/{domain}/{name}"
 
