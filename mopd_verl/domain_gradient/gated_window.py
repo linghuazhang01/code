@@ -3,8 +3,8 @@
 Rule, per domain d and training step, over every valid response position of the whole step (OPD_Paper sections/method.tex):
 1. Anchors: every position whose token ID is in the brake list. Brakes inside code blocks count, and an anchor's own
    entropy does not matter.
-2. Window: |t - b| <= ``gated_window_radius`` in the same response, both sides, anchor included. ``gated_window_side``
-   keeps one side only: ``after`` is 0 <= t - b <= radius, ``before`` is -radius <= t - b <= 0 (2026-12-24).
+2. Default window: 0 <= t - b <= radius in the same response, including the anchor. Set ``gated_window_side``
+   explicitly to ``before`` for -radius <= t - b <= 0 or ``both`` for |t - b| <= radius.
 3. Gate: student full-vocabulary entropy H_t >= tau_d x mean(H) of the domain in this step.
 4. Weight: selected positions get ``gated_window_weight``, all others 1, then every weight is divided by the domain's mean
    weight over the whole step (mean one).
@@ -12,7 +12,7 @@ Rule, per domain d and training step, over every valid response position of the 
 ``gated_window_selection`` names which positions are selected. K is always the number the full rule (with the configured
 side) selects on the same rollouts, so the controls spend the same count; brake and push windows use the same side:
 - ``gate``           the rule above
-- ``global_topk``    the K highest-entropy positions of the domain (no anchor, no window)
+- ``global_topk``    the K highest-entropy positions of the domain (only K depends on the windows)
 - ``push_topk``      up to K highest-entropy positions inside windows opened at push tokens; the shortfall is logged
 - ``window_random``  K positions drawn uniformly from the brake windows (no entropy gate)
 
@@ -47,7 +47,7 @@ def _domain_map(value: Any) -> dict[str, Any]:
     return {str(k): v for k, v in value.items()} if hasattr(value, "items") else {}
 
 
-def anchor_window(anchors: torch.Tensor, valid: torch.Tensor, radius: int, side: str = "both") -> torch.Tensor:
+def anchor_window(anchors: torch.Tensor, valid: torch.Tensor, radius: int, side: str = "after") -> torch.Tensor:
     """Valid positions within ``radius`` of a valid anchor in the same row, on ``side`` of it, anchor included."""
 
     if side not in SIDES:
@@ -90,7 +90,7 @@ def select_positions(
     radius: int,
     tau: float,
     selection: str,
-    side: str = "both",
+    side: str = "after",
     generator: torch.Generator | None = None,
 ) -> dict[str, Any]:
     """Selected positions of one domain; ``valid`` holds only that domain's response positions."""
@@ -144,7 +144,7 @@ def attach_gated_window(batch: Any, config: Any, step: int, output_dir: str | Pa
     pushes = _domain_map(_cfg_get(config, "domain_gated_window_push_token_ids", {}))
     taus = _domain_map(_cfg_get(config, "domain_gated_window_tau", {}))
     selection = str(_cfg_get(config, "gated_window_selection", "gate"))
-    side = str(_cfg_get(config, "gated_window_side", "both"))
+    side = str(_cfg_get(config, "gated_window_side", "after"))
     radius = int(_cfg_get(config, "gated_window_radius", 8))
     weight = float(_cfg_get(config, "gated_window_weight", 2.0))
     seed = int(_cfg_get(config, "gated_window_random_seed", 42))

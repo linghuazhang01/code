@@ -52,7 +52,7 @@ def _data(rows: int = 6, cols: int = 80, seed: int = 0):
     return ids, valid, entropy
 
 
-def _brute_window(ids, valid, anchor, radius, side="both"):
+def _brute_window(ids, valid, anchor, radius, side="after"):
     out = np.zeros(valid.shape, bool)
     for i in range(ids.shape[0]):
         for t in range(ids.shape[1]):
@@ -83,7 +83,7 @@ def test_sides_point_the_right_way_and_together_make_the_two_sided_window() -> N
     assert where("both") == list(range(4, 21))
     ids, valid, _ = _data()
     after, before, both = (anchor_window(ids == BRAKE, valid, 8, side) for side in ("after", "before", "both"))
-    assert torch.equal(after | before, both) and torch.equal(both, anchor_window(ids == BRAKE, valid, 8))
+    assert torch.equal(after | before, both) and torch.equal(after, anchor_window(ids == BRAKE, valid, 8))
     with pytest.raises(ValueError):
         anchor_window(ids == BRAKE, valid, 8, "left")
 
@@ -123,6 +123,20 @@ def test_gate_matches_the_definition_and_equals_top_k_in_window() -> None:
     assert torch.equal(out["selected"], expected) and out["k"] == int(expected.sum()) > 0
     ranked = torch.sort(entropy[window], descending=True).values
     torch.testing.assert_close(torch.sort(entropy[expected], descending=True).values, ranked[: out["k"]])
+
+
+def test_default_forward_budget_allows_global_selection_before_anchor() -> None:
+    ids = torch.tensor([[X, X, BRAKE, X, X, X]])
+    valid = torch.ones_like(ids, dtype=torch.bool)
+    entropy = torch.tensor([[0., 9., 0., 6., 0., 0.]])
+    args = dict(brake_ids=[BRAKE], push_ids=[], radius=2, tau=2.0)
+    local = select_positions(ids, valid, entropy, selection="gate", **args)
+    top = select_positions(ids, valid, entropy, selection="global_topk", **args)
+    both = select_positions(ids, valid, entropy, selection="global_topk", side="both", **args)
+    assert both["k"] == 2
+    assert top["k"] == local["k"] == 1
+    assert local["selected"].nonzero().tolist() == [[0, 3]]
+    assert top["selected"].nonzero().tolist() == [[0, 1]]
 
 
 def test_controls_spend_the_rules_own_count() -> None:
@@ -169,6 +183,7 @@ def test_weights_are_mean_one_per_domain_over_the_step_not_per_response(tmp_path
     p = metrics["gated_window/selected_share/math"]
     assert metrics["gated_window/coefficient_selected/math"] == pytest.approx(2.0 / (1.0 + p))
     row = json.loads((tmp_path / "gated_window.jsonl").read_text())
+    assert row["side"] == "after"
     assert row["step"] == 7 and set(row["domains"]) == {"math", "code"}
     assert row["domains"]["math"]["selected_entropy_ratio"] >= 1.5
     assert row["domains"]["math"]["mean_response_length"] == pytest.approx(float(valid[:3].sum(-1).float().mean()))
@@ -220,14 +235,21 @@ def _runtime_config(cfg) -> dict:
 
 
 @pytest.mark.parametrize("domain", ["math", "code"])
-@pytest.mark.parametrize("objective,tag", [("top32kl", "ours"), ("native_opd", "ours"), *(("top32kl", t) for t in B.VARIANTS)])
-def test_every_config_changes_the_actor_weights(tmp_path: Path, domain: str, objective: str, tag: str) -> None:
+@pytest.mark.parametrize(
+    "folders,objective,tag",
+    [(B.FOLDERS, "top32kl", "ours"), (B.FOLDERS, "native_opd", "ours"), *((B.FOLDERS, "top32kl", t) for t in B.VARIANTS),
+     (B.FOLDERS_4B, "top32kl", "ours")],
+    ids=lambda v: v if isinstance(v, str) else ("4b" if v is B.FOLDERS_4B else "1p7b"),
+)
+def test_every_config_changes_the_actor_weights(tmp_path: Path, domain: str, folders: dict, objective: str, tag: str) -> None:
     import test_domain_gradient_optimization_contracts as contracts
 
     from mopd_verl import verl_audit
 
-    cfg = load_config(B.FOLDERS[domain] / B.file_name(tag, objective))
+    cfg = load_config(folders[domain] / B.file_name(tag, objective))
     runtime = _runtime_config(cfg)
+    expected_side = "before" if tag == "before" else "after"
+    assert runtime["mopd_audit"]["gated_window_side"] == expected_side
     runtime["mopd_audit"]["output_dir"] = str(tmp_path)
     logger_class = next(c for c in vars(verl_audit).values() if isinstance(c, type) and hasattr(c, "full_gradient_meta"))
     logger = logger_class(runtime)
@@ -268,10 +290,10 @@ def test_weight_key_reaches_the_actor_and_the_trainer_calls_the_driver() -> None
 
 def test_builder_is_up_to_date() -> None:
     files = B.all_files()
-    assert len(files) == 28
+    assert len(files) == 30
     for path, text in files.items():
         assert path.read_text() == text, path
-    for folder in B.FOLDERS.values():
+    for folder in (*B.FOLDERS.values(), *B.FOLDERS_4B.values()):
         assert {p for p in folder.glob("*.yaml")} == {p for p in files if p.parent == folder}
 
 
@@ -286,7 +308,7 @@ def test_configs_differ_from_their_reference_only_where_the_row_says(domain: str
     ours = load_config(folder / B.file_name("ours"))
     a = ours.audit
     assert (a.gated_window_selection, a.gated_window_radius, a.gated_window_weight) == ("gate", 8, 2.0)
-    assert a.gated_window_side == "both"
+    assert a.gated_window_side == "after"
     assert a.domain_gated_window_tau == {domain: tau} and list(a.domains) == [domain]
     assert sorted(a.domain_gated_window_anchor_token_ids[domain]) == sorted(record["brake"]["ids"])
     for objective, stem in (("top32kl", "uniform_top32kl"), ("native_opd", "native_opd")):
@@ -322,6 +344,29 @@ def test_configs_differ_from_their_reference_only_where_the_row_says(domain: str
         assert name == run.trainer.experiment_name == run.audit.output_dir.split("/")[-1] and len(name) <= 64
         names.add(name)
     assert len(names) == len(changed)
+
+
+@pytest.mark.parametrize("domain", ["math", "code"])
+def test_4b_method_is_the_1p7b_method_on_the_4b_equal_weight_reference(domain: str) -> None:
+    run = load_config(B.FOLDERS_4B[domain] / B.file_name("ours"))
+    small = load_config(B.FOLDERS[domain] / B.file_name("ours"))
+    parent = load_config(B.FOLDERS_4B[domain].parent / B.PARENT_4B)
+    for part in ("actor", "rollout", "data", "model", "worker_placement"):
+        assert getattr(run, part) == getattr(parent, part), part
+    off = dict(gated_window_enabled=False, domain_gated_window_anchor_token_ids={}, domain_gated_window_tau={}, **NAMES)
+    assert replace(run.audit, **off) == replace(parent.audit, **NAMES)
+    keys = [k for k in vars(run.audit) if "gated_window" in k]
+    assert len(keys) >= 9 and {k: getattr(run.audit, k) for k in keys} == {k: getattr(small.audit, k) for k in keys}
+    assert (run.audit.gated_window_side, run.audit.gated_window_radius) == ("after", 8)
+    assert (run.actor, run.rollout, run.data) == (small.actor, small.rollout, small.data)
+    assert run.model.student_path.endswith("Qwen3-4B") and small.model.student_path.endswith("Qwen3-1.7B")
+    assert replace(run.model, student_path="") == replace(small.model, student_path="")
+    assert run.trainer.n_gpus_per_node == 4 and run.data.train_batch_size == run.actor.ppo_mini_batch_size == 256
+    assert run.trainer.save_freq == 1 and run.trainer.total_training_steps == 60
+    assert run.rollout.gpu_memory_utilization == 0.6 and run.worker_placement.separate_ref_policy is False
+    name = f"q4b-{domain}-top32kl-gw-fwd-ours-4g4c-b256-s42"
+    assert name == run.runtime.wandb_run_id == run.trainer.experiment_name == run.audit.output_dir.split("/")[-1]
+    assert run.huggingface_checkpoint.path_prefix == f"checkpoints/qwen4b/{domain}/{name}"
 
 
 def test_validation_rejects_settings_that_would_change_the_rule() -> None:

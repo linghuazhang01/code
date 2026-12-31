@@ -1,5 +1,6 @@
 """Write the method and ablation configs of the brake-window + entropy-gate rule: Qwen3-1.7B, Math-only and Code-only,
-4 colocated GPUs, batch 256, seed 42, 60 steps (2026-12-23).
+4 colocated GPUs, batch 256, seed 42, 60 steps (2026-12-23); the method also for Qwen3-4B, Math-only and Code-only
+(2026-12-31).
 
 Rows follow OPD_Paper sections/ablation.tex. Logic: mopd_verl/domain_gradient/gated_window.py. ``ours`` extends the
 same-topology equal-weight Top-32 run; every other Top-32 variant extends ``ours`` and restates only what it changes, so
@@ -10,8 +11,9 @@ The equal-weight rows need no new file:
   Equal weights, lambda = 1        uniform_top32kl_toklog_4gpu_4c_b256.yaml
   Sampled-token, equal weights     native_opd_toklog_4gpu_4c_b256.yaml
 
-Added on 2026-12-24 and not rows of the paper (NOT_IN_PAPER): one-sided windows (after, before, after_r16; replay in
-analysis/gated-window-side-20261224/) and r4_lambda4.
+The paper uses forward windows. Keep the explicit after/after_r16 aliases and before control for existing commands.
+Changed profiles use distinct run IDs to keep previous outputs separate.
+The Qwen3-4B files use the same rule and values and extend configs/qwen4b_suite/{math,code}/opd_toklog_4gpu_4c.yaml.
 
 Usage: python scripts/build_gated_window_ablation_configs.py
 """
@@ -27,13 +29,15 @@ FOLDERS = {
     "code": ROOT / "configs/token_selection/code/gated_window",
 }
 PARENTS = {"math": "../taxonomy", "code": ".."}
+FOLDERS_4B = {domain: ROOT / f"configs/qwen4b_suite/{domain}/gated_window" for domain in FOLDERS}
+PARENT_4B = "opd_toklog_4gpu_4c.yaml"
 TAU = {"math": 2.5, "code": 2.0}
 RADIUS, WEIGHT = 8, 2.0
 OURS = "ours"
 
 # tag -> (row in the paper, what changes against the method, audit fields it restates)
 VARIANTS: dict[str, tuple[str, str, dict[str, object]]] = {
-    "global_entropy": ("Global entropy", "the K highest-entropy positions of the whole step; no anchor, no window",
+    "global_entropy": ("Global entropy", "rank the whole domain by entropy, with K from the forward brake gate",
                        {"gated_window_selection": "global_topk"}),
     "push_anchor": ("Push anchors", "windows open at push tokens; up to K highest-entropy positions inside them",
                     {"gated_window_selection": "push_topk"}),
@@ -77,11 +81,12 @@ def file_name(tag: str, objective: str = "top32kl") -> str:
     return f"{objective}_gated_window_{tag}_toklog_4gpu_4c_b256.yaml"
 
 
-def run_name(domain: str, tag: str, objective: str = "top32kl") -> str:
-    return f"q1p7b-{domain}-{objective.replace('_', '')}-gw-{tag.replace('_', '')}-4g4c-b256-s42"
+def run_name(domain: str, tag: str, objective: str = "top32kl", model: str = "q1p7b") -> str:
+    prefix = "gw" if tag in {"after", "before", "after_r16"} else "gw-fwd"
+    return f"{model}-{domain}-{objective.replace('_', '')}-{prefix}-{tag.replace('_', '')}-4g4c-b256-s42"
 
 
-def assemble(comment: list[str], parent: str, domain: str, run: str, audit: list[str]) -> str:
+def assemble(comment: list[str], parent: str, hf_dir: str, run: str, audit: list[str]) -> str:
     lines = [
         *(f"# {line}" for line in comment),
         "# Written by scripts/build_gated_window_ablation_configs.py; do not edit by hand.",
@@ -95,7 +100,7 @@ def assemble(comment: list[str], parent: str, domain: str, run: str, audit: list
         "paper_eval:",
         f"  output_dir: eval_outputs/paper_suite/{run}",
         "huggingface_checkpoint:",
-        f"  path_prefix: checkpoints/{domain}/{run}",
+        f"  path_prefix: checkpoints/{hf_dir}/{run}",
         "trainer:",
         f"  experiment_name: {run}",
         f"  default_local_dir: checkpoints/MOPD/{run}",
@@ -107,6 +112,7 @@ def method_fields(domain: str) -> list[str]:
     return [
         "  gated_window_enabled: true",
         "  gated_window_selection: gate",
+        "  gated_window_side: after",
         "  domain_gated_window_anchor_token_ids:",
         f"    {domain}: [{wrap(class_ids(domain, 'brake'))}]",
         "  domain_gated_window_tau:",
@@ -124,10 +130,21 @@ def render_method(domain: str, objective: str = "top32kl") -> str:
     return assemble(
         [
             f"Paper row: {row}. Qwen3-1.7B {domain}-only, {loss}, 4 colocated GPUs, batch 256, seed 42, 60 steps.",
-            f"Selected: |t-b| <= {RADIUS} around any brake token b and H_t >= {TAU[domain]} x step mean; weight {WEIGHT:g}, mean one",
+            f"Selected: 0 <= t-b <= {RADIUS} for any brake token b and H_t >= {TAU[domain]} x step mean; weight {WEIGHT:g}, mean one",
             f"over the step. Equal-weight reference on the same topology: {parent}.",
         ],
         f"{PARENTS[domain]}/{parent}", domain, run_name(domain, OURS, objective), method_fields(domain),
+    )
+
+
+def render_method_4b(domain: str) -> str:
+    return assemble(
+        [
+            f"Paper method. Qwen3-4B {domain}-only, Top-32 reverse KL, 4 colocated GPUs, batch 256, seed 42, 60 steps.",
+            f"Selected: 0 <= t-b <= {RADIUS} for any brake token b and H_t >= {TAU[domain]} x step mean; weight {WEIGHT:g}, mean one",
+            f"over the step. Same rule and values as Qwen3-1.7B. Equal-weight reference on the same topology: {PARENT_4B}.",
+        ],
+        f"../{PARENT_4B}", f"qwen4b/{domain}", run_name(domain, OURS, model="q4b"), method_fields(domain),
     )
 
 
@@ -142,7 +159,7 @@ def render_variant(domain: str, tag: str) -> str:
     if tag == "push_anchor":
         audit += ["  domain_gated_window_push_token_ids:", f"    {domain}: [{wrap(class_ids(domain, 'push'))}]"]
     label = "Not in the paper" if tag in NOT_IN_PAPER else "Paper row"
-    note = [f"{label}: {row}. Qwen3-1.7B {domain}-only. Only change against {file_name(OURS)}:", f"{change}."]
+    note = [f"{label}: {row}. Qwen3-1.7B {domain}-only. Extends {file_name(OURS)}.", f"{change}."]
     if fields.get("gated_window_selection"):
         note.append("K = the number of positions the full rule selects on this run's own rollouts at that step.")
     return assemble(note, file_name(OURS), domain, run_name(domain, tag), audit)
@@ -155,6 +172,8 @@ def all_files() -> dict[Path, str]:
         out[folder / file_name(OURS, "native_opd")] = render_method(domain, "native_opd")
         for tag in VARIANTS:
             out[folder / file_name(tag)] = render_variant(domain, tag)
+    for domain, folder in FOLDERS_4B.items():
+        out[folder / file_name(OURS)] = render_method_4b(domain)
     return out
 
 
